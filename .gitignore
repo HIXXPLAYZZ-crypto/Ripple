@@ -9,13 +9,10 @@ Cargo.lock.bak
 *.pem
 *.key
 
-# Node / Dashboard
-apps/dashboard/node_modules
-apps/dashboard/.next
-apps/dashboard/out
-apps/dashboard/playwright-report
-apps/dashboard/test-results
-apps/dashboard/.turbo
+# Node.js
+node_modules/
+npm-debug.log*
+.npm/
 
 # Logs & runtime
 *.log

@@ -1,50 +1,25 @@
 # Deployment Guide
 
-## Production Stack (Docker Compose)
+## Prerequisites
+- Node.js `>=22.0.0` (or Docker Engine + Docker Compose v2)
+- PostgreSQL 16+, Lavalink v4, Redis 7+ (optional)
 
-Only `ripple-api` (`4000`) and `ripple-dashboard` (`3000`) expose public ports by default. PostgreSQL, Redis, and Lavalink reside strictly on the internal `ripple-internal` Docker network.
-
+## VPS / Docker Compose Deployment
 ```bash
-# Copy and configure environment secrets
 cp .env.example .env
-
-# Build and start core services
+# Edit .env with production secrets (JWT_SECRET, SESSION_SECRET, DISCORD_TOKEN, etc.)
 docker compose up -d --build
-
-# Start with optional Prometheus + Grafana monitoring profile
-docker compose --profile monitoring up -d
-
-# Apply migrations
-cargo xtask migrate
-
-# Deploy global slash commands
-cargo xtask deploy-commands --global
+docker compose --profile monitoring up -d   # Optional Prometheus + Grafana
+docker compose logs -f ripple-bot ripple-api
 ```
 
-## Day-2 Operations
-
+## Database Backup & Restore
 ```bash
-# Status & resources
-docker compose ps
-docker stats
-
-# Logs
-docker compose logs -f --tail 100 ripple-bot ripple-api
-
-# Restart a single service
-docker compose restart ripple-bot
-
-# Update & redeploy
-git pull && docker compose up -d --build
-
-# Database backup & restore
-./scripts/backup-db.sh ./backups/ripple.sql.gz
-./scripts/restore-db.sh ./backups/ripple.sql.gz
-
-# Rollback
-git checkout <previous-tag> && docker compose up -d --build
+# Backup
+docker exec ripple-postgres pg_dump -U ripple ripple > ripple_backup.sql
+# Restore
+cat ripple_backup.sql | docker exec -i ripple-postgres psql -U ripple ripple
 ```
 
-## Reverse Proxy & TLS
-
-Terminate TLS with Caddy or Nginx in front of `127.0.0.1:3000` (dashboard) and `127.0.0.1:4000` (API + `/ws` with WebSocket upgrade headers). Set `COOKIE_SECURE=true`, `ENVIRONMENT=production`, and exact `API_CORS_ORIGINS`.
+## Important Safety Note
+Never run the original Rust bot and the Node.js bot simultaneously using the same `DISCORD_TOKEN`.
