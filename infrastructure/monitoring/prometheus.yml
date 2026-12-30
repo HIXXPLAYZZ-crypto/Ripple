@@ -1,0 +1,19 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: ripple-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["ripple-api:4000"]
+
+  - job_name: ripple-bot
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["ripple-bot:9090"]
+
+  - job_name: lavalink
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["lavalink:2333"]

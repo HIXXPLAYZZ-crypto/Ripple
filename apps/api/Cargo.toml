@@ -1,0 +1,35 @@
+[package]
+name = "ripple-api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ripple-types = { workspace = true }
+ripple-config = { workspace = true }
+ripple-security = { workspace = true }
+ripple-core = { workspace = true }
+ripple-commands = { workspace = true }
+ripple-ipc = { workspace = true }
+ripple-telemetry = { workspace = true }
+axum = { workspace = true }
+axum-extra = { workspace = true }
+time = "0.3"
+tower = { workspace = true }
+tower-http = { workspace = true }
+reqwest = { workspace = true }
+utoipa = { workspace = true }
+tokio = { workspace = true }
+futures-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+tracing = { workspace = true }
+anyhow = { workspace = true }
+dashmap = { workspace = true }
+url = { workspace = true }

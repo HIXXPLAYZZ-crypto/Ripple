@@ -1,0 +1,30 @@
+# Target
+/target
+Cargo.lock.bak
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Node / Dashboard
+apps/dashboard/node_modules
+apps/dashboard/.next
+apps/dashboard/out
+apps/dashboard/playwright-report
+apps/dashboard/test-results
+apps/dashboard/.turbo
+
+# Logs & runtime
+*.log
+logs/
+tmp/
+.sqlx/cache
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

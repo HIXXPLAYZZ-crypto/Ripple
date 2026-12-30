@@ -1,0 +1,17 @@
+[package]
+name = "ripple-worker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ripple-config = { workspace = true }
+ripple-core = { workspace = true }
+ripple-telemetry = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+anyhow = { workspace = true }

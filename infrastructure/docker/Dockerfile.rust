@@ -1,0 +1,25 @@
+FROM rust:1.85-bookworm AS builder
+ARG BIN_NAME
+WORKDIR /app
+
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY crates ./crates
+COPY apps/bot ./apps/bot
+COPY apps/api ./apps/api
+COPY apps/worker ./apps/worker
+COPY xtask ./xtask
+COPY migrations ./migrations
+
+RUN cargo build --release --bin "${BIN_NAME}"
+
+FROM debian:bookworm-slim AS runtime
+ARG BIN_NAME
+ENV BIN_NAME=${BIN_NAME}
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/* \
+    && useradd -m -u 10001 -s /usr/sbin/nologin ripple
+
+WORKDIR /app
+COPY --from=builder /app/target/release/${BIN_NAME} /usr/local/bin/ripple-service
+USER ripple
+
+ENTRYPOINT ["/usr/local/bin/ripple-service"]
