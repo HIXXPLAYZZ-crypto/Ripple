@@ -219,8 +219,16 @@ export class RippleCore {
       return;
     }
     if (msg.type === 'WebSocketClosedEvent') {
+      const hint =
+        msg.code === 4017
+          ? 'DAVE/E2EE protocol required — upgrade Lavalink server to v4.2.0+'
+          : msg.code === 4006
+            ? 'Voice session invalidated'
+            : msg.code === 4014
+              ? 'Disconnected from voice channel'
+              : null;
       this.logger?.warn(
-        { guildId: gid, code: msg.code, reason: msg.reason, byRemote: msg.byRemote },
+        { guildId: gid, code: msg.code, reason: msg.reason, byRemote: msg.byRemote, ...(hint ? { hint } : {}) },
         'Lavalink Discord voice WebSocket closed',
       );
       if (msg.byRemote && msg.code !== 4014) {

@@ -140,6 +140,28 @@ class LavalinkNode {
       ws.on('open', () => {
         this.recordSuccess(0);
         this.logger?.info({ node: this.name }, 'Connected to Lavalink v4 WebSocket');
+        fetch(`${this.cfg.restBaseUrl}/version`, {
+          headers: { Authorization: this.cfg.password.expose() },
+          signal: AbortSignal.timeout(5000),
+        })
+          .then((r) => (r.ok ? r.text() : ''))
+          .then((ver) => {
+            const clean = ver.trim();
+            if (!clean) return;
+            this.version = clean;
+            const m = clean.match(/^(\d+)\.(\d+)/);
+            const major = m ? Number(m[1]) : 0;
+            const minor = m ? Number(m[2]) : 0;
+            if (major < 4 || (major === 4 && minor < 2)) {
+              this.logger?.warn(
+                { node: this.name, version: clean },
+                'Lavalink server is below v4.2.0 — Discord DAVE (E2EE) requires Lavalink >= 4.2.0 or voice audio will be silent/dropped (close code 4017)!',
+              );
+            } else {
+              this.logger?.info({ node: this.name, version: clean }, 'Lavalink version supports Discord DAVE (E2EE)');
+            }
+          })
+          .catch(() => {});
       });
 
       ws.on('message', (data) => {

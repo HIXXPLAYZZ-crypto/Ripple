@@ -138,6 +138,9 @@ export function registerDiscordEvents(client, core) {
   core.getVoicePayload = (guildId) => {
     const cur = voiceStateCache.get(String(guildId));
     if (!cur?.sessionId || !cur?.event?.token || !cur?.event?.endpoint) return null;
+    const key = `${cur.sessionId}:${cur.channelId || ''}:${cur.event.token}:${cur.event.endpoint}`;
+    // Do not resend an already-forwarded voice payload — resending resets Lavalink v4.2 DAVE handshakes!
+    if (cur.forwardedKey === key) return null;
     return {
       token: cur.event.token,
       endpoint: cur.event.endpoint,
