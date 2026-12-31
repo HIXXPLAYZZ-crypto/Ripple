@@ -17,7 +17,7 @@ function buildSlashPayload() {
       .setName(spec.name)
       .setDescription(spec.description.slice(0, 100));
 
-    if (spec.subcommands.length > 0 && spec.name !== 'prefix') {
+    if (spec.subcommands.length > 0 && spec.name !== 'prefix' && spec.name !== 'noprefix') {
       if (spec.name === 'botstats') {
         builder.addSubcommand((sc) => sc.setName('overview').setDescription('Show main Ripple bot statistics overview'));
       }
@@ -60,7 +60,22 @@ function buildSlashPayload() {
       builder.addStringOption((o) => o.setName('preset').setDescription('DSP filter preset').setRequired(true));
     } else if (spec.name === 'setprefix') {
       builder.addStringOption((o) => o.setName('value').setDescription('New prefix (max 5 chars or none)').setRequired(true));
-    } else if (spec.name === 'loop' || spec.name === 'autoplay' || spec.name === '247' || spec.name === 'noprefix') {
+    } else if (spec.name === 'noprefix') {
+      builder.addSubcommand((sc) =>
+        sc
+          .setName('user')
+          .setDescription('Enable or disable global no-prefix for a user (dev only)')
+          .addUserOption((o) => o.setName('user').setDescription('Target user').setRequired(true))
+          .addStringOption((o) => o.setName('state').setDescription('on or off').addChoices({ name: 'on', value: 'on' }, { name: 'off', value: 'off' })),
+      );
+      builder.addSubcommand((sc) =>
+        sc
+          .setName('guild')
+          .setDescription('Enable or disable guild-wide no-prefix mode')
+          .addStringOption((o) => o.setName('state').setDescription('on or off').addChoices({ name: 'on', value: 'on' }, { name: 'off', value: 'off' })),
+      );
+      builder.addSubcommand((sc) => sc.setName('list').setDescription('List authorized global no-prefix users (dev only)'));
+    } else if (spec.name === 'loop' || spec.name === 'autoplay' || spec.name === '247') {
       builder.addStringOption((o) => o.setName('mode').setDescription('Mode or on/off'));
     } else if (spec.name === 'queue' || spec.name === 'favorites' || spec.name === 'history') {
       builder.addIntegerOption((o) => o.setName('page').setDescription('Page number').setMinValue(1));

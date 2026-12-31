@@ -68,16 +68,39 @@ export async function handleUtilityCommand(core, name, ctx, args) {
     case 'noprefix': {
       if (!core.db) throw RippleError.serviceUnavailable('Database unavailable.');
       const first = (args[0] || '').toLowerCase();
-      if (first === 'user') {
+      if (first === 'list') {
+        if (!ctx.isDeveloper) {
+          throw RippleError.forbidden('Listing global no-prefix users requires developer permission.');
+        }
+        const rows = await core.db.listNoPrefixUsers();
+        const body = rows.length
+          ? rows.map((r) => `• <@${r.id}> (\`${r.id}\`)`).join('\n')
+          : '*No users currently have global no-prefix enabled.*';
+        return { embed: okEmbed('Authorized No-Prefix Users', body), ephemeral: true };
+      }
+      if (first === 'user' || first === 'add' || first === 'remove') {
         if (!ctx.isDeveloper) {
           throw RippleError.forbidden('Authorizing global per-user no-prefix requires developer permission.');
         }
         const uid = cleanSnowflake(args[1]);
-        if (!uid) throw RippleError.validation('Usage: `noprefix user <user_id> [on|off]`');
-        const state = (args[2] || 'on').toLowerCase() !== 'off';
+        if (!uid) throw RippleError.validation('Usage: `noprefix user <@user|user_id> [on|off]`');
+        const state =
+          first === 'remove'
+            ? false
+            : first === 'add'
+              ? true
+              : (args[2] || 'on').toLowerCase() !== 'off';
         await core.db.setUserNoPrefix(uid, state);
         core.cache.sessions.set(`noprefix:${uid}`, state ? '1' : '0', 60_000);
         return { embed: okEmbed('User No-Prefix', `Per-user no-prefix for <@${uid}> is now **${state ? 'enabled' : 'disabled'}**.`) };
+      }
+      if (first === 'guild') {
+        const cfg = await core.getGuildConfig(gid);
+        const s = (args[1] || '').toLowerCase();
+        const next = s === 'on' ? true : s === 'off' ? false : !cfg.no_prefix_enabled;
+        const updated = await core.db.updateGuildSettings(gid, { no_prefix_enabled: next });
+        await core.updateGuildConfigCache(gid, updated);
+        return { embed: okEmbed('No-Prefix Mode', `Guild-wide no-prefix mode is now **${next ? 'enabled' : 'disabled'}**.`) };
       }
       const cfg = await core.getGuildConfig(gid);
       const next = first === 'on' ? true : first === 'off' ? false : !cfg.no_prefix_enabled;

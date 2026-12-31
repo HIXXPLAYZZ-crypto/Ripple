@@ -86,6 +86,13 @@ function extractSlashArgs(interaction, spec) {
     if (index !== null) args.push(String(index));
     return args;
   }
+  if (spec.name === 'noprefix') {
+    const u = opts.getUser?.('user', false);
+    const state = opts.getString('state', false);
+    if (u) args.push(u.id);
+    if (state !== null) args.push(state);
+    return args;
+  }
   if (spec.name === 'permissions') {
     const mode = opts.getString('mode', false);
     const command = opts.getString('command', false);

@@ -178,6 +178,15 @@ export class Database {
     return Boolean(res.rows[0]?.no_prefix_authorized);
   }
 
+  async listNoPrefixUsers() {
+    const res = await this.query(
+      'SELECT id, username FROM users WHERE no_prefix_authorized = TRUE ORDER BY updated_at DESC LIMIT 50',
+      [],
+      'list_no_prefix_users',
+    );
+    return res.rows;
+  }
+
   // --- Guild Config & Roles ---
   async getDjRoles(guildId) {
     const res = await this.query(
