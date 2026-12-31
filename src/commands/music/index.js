@@ -364,7 +364,7 @@ export async function handleMusicCommand(core, name, ctx, args) {
       core.clearVoiceState?.(gid);
       core.voiceSender?.(gid, null);
       await core.persistAndPublishSnapshot(gid, r.snapshot, 'TRACK_END');
-      await core.panelHooks?.editActive?.(gid, true);
+      await core.panelHooks?.removeActive?.(gid);
       return { embed: okEmbed('Disconnected', 'Left the voice channel.') };
     }
 

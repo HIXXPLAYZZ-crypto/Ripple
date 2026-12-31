@@ -69,21 +69,53 @@ export function attachPanelSync(client, core) {
   async function disableAndDeleteOld(oldRef) {
     if (!oldRef?.channelId || !oldRef?.messageId) return;
     try {
-      const ch = await client.channels.fetch(String(oldRef.channelId));
+      const ch = client.channels.cache.get(String(oldRef.channelId)) || (await client.channels.fetch(String(oldRef.channelId)));
       if (!ch?.messages) return;
-      const msg = await ch.messages.fetch(String(oldRef.messageId));
+      const msg = ch.messages.cache.get(String(oldRef.messageId)) || (await ch.messages.fetch(String(oldRef.messageId)));
       if (!msg || msg.author?.id !== client.user?.id) return;
-      await msg.edit({ components: [] }).catch(() => {});
-      await msg.delete().catch(() => {});
+      try {
+        await msg.delete();
+      } catch {
+        await msg.edit({ components: [] }).catch(() => {});
+      }
     } catch {
       // Old panel already deleted or channel inaccessible
     }
+  }
+
+  async function removeActive(guildId) {
+    const gid = String(guildId);
+    return core.panelCoord.runExclusive(gid, async () => {
+      let active = core.panelCoord.getActivePanel(gid) || (await core.cache.getPanelRef(gid));
+      if (!active && core.db) {
+        const row = await core.db.getControlPanel(gid).catch(() => null);
+        if (row?.channel_id && row?.message_id && String(row.message_id) !== '0') {
+          active = { channelId: String(row.channel_id), messageId: String(row.message_id) };
+        }
+      }
+      core.panelCoord.clearActivePanel(gid);
+      await core.cache.invalidatePanelRef(gid);
+      if (core.db) {
+        await core.db.deleteControlPanel(gid).catch(() => {});
+      }
+      if (active) {
+        await disableAndDeleteOld(active);
+      }
+    });
   }
 
   async function editActive(guildId, forceSignificant = false) {
     const gid = String(guildId);
     return core.panelCoord.runExclusive(gid, async () => {
       const snap = core.players.getSnapshot(gid);
+      if (!snap.connected && !snap.current && !snap.stay_247) {
+        const active = core.panelCoord.getActivePanel(gid) || (await core.cache.getPanelRef(gid));
+        core.panelCoord.clearActivePanel(gid);
+        await core.cache.invalidatePanelRef(gid);
+        if (core.db) await core.db.deleteControlPanel(gid).catch(() => {});
+        if (active) await disableAndDeleteOld(active);
+        return;
+      }
       if (!forceSignificant && !core.panelCoord.shouldEdit(gid, snap.revision, false)) {
         return;
       }
@@ -215,6 +247,6 @@ export function attachPanelSync(client, core) {
     }
   }
 
-  core.panelHooks = { reposition, editActive, warmSuggestions, recoverExistingPanels };
+  core.panelHooks = { reposition, editActive, removeActive, warmSuggestions, recoverExistingPanels };
   return core.panelHooks;
 }

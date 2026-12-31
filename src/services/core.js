@@ -313,13 +313,17 @@ export class RippleCore {
         if (this.db) {
           this.db.recordHistory(nextTrack.requester_id, gid, nextTrack).catch(() => {});
         }
+        await this.persistAndPublishSnapshot(gid, res.snapshot, 'TRACK_START');
+        await this.panelHooks?.editActive?.(gid, true);
       } else if (!res.snapshot.stay_247 && msg.reason !== 'loadFailed') {
         await this.nodes.destroyPlayer(gid).catch(() => {});
         this.clearVoiceState?.(gid);
+        await this.persistAndPublishSnapshot(gid, res.snapshot, 'TRACK_END');
+        await this.panelHooks?.removeActive?.(gid);
+      } else {
+        await this.persistAndPublishSnapshot(gid, res.snapshot, 'TRACK_END');
+        await this.panelHooks?.editActive?.(gid, true);
       }
-
-      await this.persistAndPublishSnapshot(gid, res.snapshot, nextTrack ? 'TRACK_START' : 'TRACK_END');
-      await this.panelHooks?.editActive(gid, true);
     } else if (msg.type === 'TrackStuckEvent') {
       this.logger?.warn({ guildId: gid, thresholdMs: msg.thresholdMs, track: msg.track?.info?.title }, 'Lavalink TrackStuckEvent; advancing');
       const res = await this.players.send(gid, {
@@ -379,11 +383,13 @@ export class RippleCore {
         await this.nodes.destroyPlayer(gid);
         this.clearVoiceState?.(gid);
         this.voiceSender?.(gid, null);
+        await this.persistAndPublishSnapshot(gid, r.snapshot, 'TRACK_END');
+        await this.panelHooks?.removeActive?.(gid);
       } else {
         await this.nodes.updatePlayer(gid, { track: { encoded: null } });
+        await this.persistAndPublishSnapshot(gid, r.snapshot, 'TRACK_END');
+        await this.panelHooks?.editActive?.(gid, true);
       }
-      await this.persistAndPublishSnapshot(gid, r.snapshot, 'TRACK_END');
-      await this.panelHooks?.editActive(gid, true);
       return r.snapshot;
     }
     if (type === 'set_volume') {

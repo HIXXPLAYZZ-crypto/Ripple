@@ -277,7 +277,7 @@ export function registerDiscordEvents(client, core) {
             .then(async (r) => {
               await core.nodes.destroyPlayer(gid).catch(() => {});
               await core.persistAndPublishSnapshot(gid, r.snapshot, 'TRACK_END').catch(() => {});
-              await core.panelHooks?.editActive?.(gid, true).catch(() => {});
+              await core.panelHooks?.removeActive?.(gid).catch(() => {});
             })
             .catch(() => {});
         }
