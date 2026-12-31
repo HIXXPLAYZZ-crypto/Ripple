@@ -18,6 +18,9 @@ function buildSlashPayload() {
       .setDescription(spec.description.slice(0, 100));
 
     if (spec.subcommands.length > 0 && spec.name !== 'prefix') {
+      if (spec.name === 'botstats') {
+        builder.addSubcommand((sc) => sc.setName('overview').setDescription('Show main Ripple bot statistics overview'));
+      }
       for (const sub of spec.subcommands) {
         builder.addSubcommand((sc) => {
           sc.setName(sub).setDescription(`${spec.name} ${sub}`.slice(0, 100));

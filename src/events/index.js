@@ -63,7 +63,33 @@ function extractSlashArgs(interaction, spec) {
   const sub = opts.getSubcommand(false);
   if (sub) args.push(sub);
 
-  for (const field of ['query', 'value', 'arg', 'command', 'name', 'time', 'preset', 'mode', 'state', 'reason']) {
+  if (spec.name === 'move') {
+    const from = opts.getInteger('index', false);
+    const to = opts.getString('value', false);
+    if (from !== null) args.push(String(from));
+    if (to !== null) args.push(String(to));
+    return args;
+  }
+  if (spec.name === 'playlist') {
+    const name = opts.getString('name', false);
+    const query = opts.getString('query', false);
+    const index = opts.getInteger('index', false);
+    if (name !== null) args.push(name);
+    if (query !== null) args.push(query);
+    if (index !== null) args.push(String(index));
+    return args;
+  }
+  if (spec.name === 'permissions') {
+    const mode = opts.getString('mode', false);
+    const command = opts.getString('command', false);
+    const value = opts.getString('value', false);
+    if (mode !== null) args.push(mode);
+    if (command !== null) args.push(command);
+    if (value !== null) args.push(value);
+    return args;
+  }
+
+  for (const field of ['mode', 'state', 'query', 'command', 'name', 'time', 'preset', 'value', 'arg', 'reason']) {
     const val = opts.get(field, false)?.value;
     if (val !== undefined && val !== null) args.push(String(val));
   }
@@ -76,8 +102,6 @@ function extractSlashArgs(interaction, spec) {
   const page = opts.getInteger?.('page', false) ?? opts.getInteger?.('index', false) ?? opts.getInteger?.('volume', false);
   if (page !== null && page !== undefined) args.push(String(page));
 
-  // If no named option matched for `playlist`/`prefix` etc., return args
-  void spec;
   return args;
 }
 
