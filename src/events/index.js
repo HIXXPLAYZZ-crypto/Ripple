@@ -256,6 +256,17 @@ export function registerDiscordEvents(client, core) {
       if (!packet.d.channel_id) {
         voiceStateCache.delete(gid);
         rejectVoiceWaiters(gid, new Error('Disconnected from voice channel'));
+        const curSnap = core.players.getSnapshot(gid);
+        if (curSnap.connected || curSnap.current) {
+          core.players
+            .send(gid, { type: 'disconnect' })
+            .then(async (r) => {
+              await core.nodes.destroyPlayer(gid).catch(() => {});
+              await core.persistAndPublishSnapshot(gid, r.snapshot, 'TRACK_END').catch(() => {});
+              await core.panelHooks?.editActive?.(gid, true).catch(() => {});
+            })
+            .catch(() => {});
+        }
         return;
       }
       const cur = voiceStateCache.get(gid) || {};
