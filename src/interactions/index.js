@@ -302,9 +302,9 @@ export async function handleComponentInteraction(core, interaction, permCtx) {
       { type: 'enqueue', tracks: [track], voiceChannelId: permCtx.userVoiceChannelId, textChannelId: interaction.channelId },
       cfg?.default_volume ?? 80,
     );
-    core.voiceSender?.(gid, permCtx.userVoiceChannelId);
     const trackToStart = enq.startedTrack || (!enq.snapshot.playing && enq.snapshot.current ? enq.snapshot.current : null);
     if (trackToStart) {
+      core.voiceSender?.(gid, permCtx.userVoiceChannelId);
       await core.ensureVoiceReady?.(gid, permCtx.userVoiceChannelId, 5000);
       await core.syncPlayerToLavalink(gid, enq.snapshot, { playTrack: trackToStart });
       core.panelHooks?.warmSuggestions?.(gid, trackToStart);

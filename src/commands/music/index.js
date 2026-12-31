@@ -34,9 +34,19 @@ export async function handleMusicCommand(core, name, ctx, args) {
       const query = args.join(' ').trim();
       if (!query) throw RippleError.validation('Usage: `play <song title or url>`');
 
-      // Start joining VC & Discord voice handshake IN PARALLEL with track resolution!
-      core.voiceSender?.(gid, ctx.userVoiceChannelId);
-      const voiceHandshake = core.ensureVoiceReady?.(gid, ctx.userVoiceChannelId, 5000) ?? Promise.resolve(true);
+      // Only send OP 4 voice join if we aren't already connected to the user's VC
+      // (avoids interrupting active audio playback when queueing another song).
+      const curSnap = core.players.getSnapshot(gid);
+      const alreadyInSameVc =
+        curSnap.connected &&
+        curSnap.voice_channel_id &&
+        String(curSnap.voice_channel_id) === String(ctx.userVoiceChannelId);
+      const voiceHandshake = alreadyInSameVc
+        ? Promise.resolve(true)
+        : (() => {
+            core.voiceSender?.(gid, ctx.userVoiceChannelId);
+            return core.ensureVoiceReady?.(gid, ctx.userVoiceChannelId, 5000) ?? Promise.resolve(true);
+          })();
 
       const res = await core.resolveTracks(query, ctx.userId, ctx.username);
       if (!res.tracks.length) {
@@ -594,8 +604,8 @@ async function handlePlaylistCommand(core, ctx, args) {
       { type: 'enqueue', tracks, voiceChannelId: ctx.userVoiceChannelId, textChannelId: ctx.channelId },
       cfg?.default_volume ?? 80,
     );
-    core.voiceSender?.(ctx.guildId, ctx.userVoiceChannelId);
     if (enq.startedTrack) {
+      core.voiceSender?.(ctx.guildId, ctx.userVoiceChannelId);
       await core.ensureVoiceReady?.(ctx.guildId, ctx.userVoiceChannelId, 5000);
       await core.syncPlayerToLavalink(ctx.guildId, enq.snapshot, { playTrack: enq.startedTrack });
     }
