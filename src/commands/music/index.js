@@ -54,22 +54,23 @@ export async function handleMusicCommand(core, name, ctx, args) {
         return { embed: okEmbed('Already Queued', 'That track is already playing or in the queue.') };
       }
       core.voiceSender?.(gid, ctx.userVoiceChannelId);
-      if (enq.startedTrack) {
+      const trackToStart = enq.startedTrack || (!enq.snapshot.playing && enq.snapshot.current ? enq.snapshot.current : null);
+      if (trackToStart) {
         const voiceReady = await core.ensureVoiceReady?.(gid, ctx.userVoiceChannelId, 5000);
         if (voiceReady === false) {
           core.logger?.warn({ guildId: gid, channelId: ctx.userVoiceChannelId }, 'Starting track without confirmed voice handshake');
         }
-        const synced = await core.syncPlayerToLavalink(gid, enq.snapshot, { playTrack: enq.startedTrack });
+        const synced = await core.syncPlayerToLavalink(gid, enq.snapshot, { playTrack: trackToStart });
         if (!synced) {
           return {
             embed: okEmbed(
               'Playback Failed to Start',
-              `Resolved **${truncate(enq.startedTrack.title, 70)}**, but the audio node did not accept playback. Check Lavalink logs / voice connection.`,
+              `Resolved **${truncate(trackToStart.title, 70)}**, but the audio node did not accept playback. Check Lavalink logs / voice connection.`,
             ),
           };
         }
-        if (core.db) core.db.recordHistory(ctx.userId, gid, enq.startedTrack).catch(() => {});
-        core.panelHooks?.warmSuggestions?.(gid, enq.startedTrack);
+        if (core.db) core.db.recordHistory(ctx.userId, gid, trackToStart).catch(() => {});
+        core.panelHooks?.warmSuggestions?.(gid, trackToStart);
       }
       await core.persistAndPublishSnapshot(gid, enq.snapshot, 'QUEUE_UPDATE');
       await core.panelHooks?.reposition?.(gid, ctx.channelId);

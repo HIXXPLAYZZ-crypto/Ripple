@@ -202,7 +202,10 @@ export function attachPanelSync(client, core) {
           });
           const qRow = core.db ? await core.db.loadQueuePersistence(guild.id).catch(() => null) : null;
           if (qRow) {
-            await core.players.send(guild.id, { type: 'restore', row: qRow }).catch(() => {});
+            const botInVc = guild.members?.me?.voice?.channelId || null;
+            if (botInVc) {
+              await core.players.send(guild.id, { type: 'restore', row: qRow }).catch(() => {});
+            }
           }
           await editActive(guild.id, true);
         }
