@@ -7,7 +7,7 @@
  * - Premium locked-feature buttons
  */
 
-import { EmbedBuilder } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
 import {
   BOTSTATS_DETAILS_BTN_ID,
   BOTSTATS_LIVE_BTN_ID,
@@ -181,6 +181,33 @@ export async function handleComponentInteraction(core, interaction, permCtx) {
     return;
   }
 
+  // --- Stop confirmation buttons ---
+  if (customId === 'ripple:v1:ctrl:stop:cancel') {
+    await interaction.update({
+      embeds: [infoEmbed('Cancelled', 'Playback continues uninterrupted.')],
+      components: [],
+    });
+    return;
+  }
+  if (customId === 'ripple:v1:ctrl:stop:confirm') {
+    if (!gid) throw RippleError.validation('This control panel only works inside a server.');
+    const snap = core.players.getSnapshot(gid);
+    const cfg = await core.getGuildConfig(gid);
+    if (!permCtx.userVoiceChannelId) throw RippleError.validation('Join the voice channel first to control playback.');
+    if (snap.connected && snap.voice_channel_id && String(snap.voice_channel_id) !== String(permCtx.userVoiceChannelId)) {
+      throw RippleError.validation('You must be in the same voice channel as Ripple.');
+    }
+    if (cfg.dj_mode && !permCtx.isDj && !permCtx.canManageGuild && !permCtx.isDeveloper) {
+      throw RippleError.forbidden('DJ mode is enabled.');
+    }
+    await interaction.update({
+      embeds: [infoEmbed('Stopped', 'Playback stopped and queue cleared.')],
+      components: [],
+    });
+    await core.executePlaybackAction(gid, { type: 'stop' }, interaction.user.id);
+    return;
+  }
+
   // --- Music Control Panel buttons ---
   const panelBtn = resolvePanelButton(customId);
   if (panelBtn) {
@@ -253,6 +280,31 @@ export async function handleComponentInteraction(core, interaction, permCtx) {
       return;
     }
 
+    if (panelBtn.key === 'stop') {
+      await interaction.reply({
+        embeds: [
+          infoEmbed(
+            'Stop Playback?',
+            'This will stop the current song, clear the queue, and disconnect Ripple from VC.',
+          ),
+        ],
+        components: [
+          new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setCustomId('ripple:v1:ctrl:stop:confirm')
+              .setLabel('Confirm Stop')
+              .setStyle(ButtonStyle.Danger),
+            new ButtonBuilder()
+              .setCustomId('ripple:v1:ctrl:stop:cancel')
+              .setLabel('Cancel')
+              .setStyle(ButtonStyle.Secondary),
+          ),
+        ],
+        ephemeral: true,
+      });
+      return;
+    }
+
     await interaction.deferUpdate();
     switch (panelBtn.key) {
       case 'play_resume': await core.executePlaybackAction(gid, { type: 'resume' }, interaction.user.id); break;
@@ -277,7 +329,6 @@ export async function handleComponentInteraction(core, interaction, permCtx) {
         break;
       }
       case 'shuffle': await core.executePlaybackAction(gid, { type: 'shuffle' }, interaction.user.id); break;
-      case 'stop': await core.executePlaybackAction(gid, { type: 'stop' }, interaction.user.id); break;
       default: break;
     }
     return;
