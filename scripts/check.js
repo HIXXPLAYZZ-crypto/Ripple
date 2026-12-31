@@ -9,8 +9,8 @@ import { FEATURE_REGISTRY, availableFeatures, availablePremiumFeatures } from '.
 import { PANEL_BUTTONS, PANEL_BUTTON_ROWS, SUGGESTED_SELECT_ID } from '../src/music/dashboard/index.js';
 import { FILTER_PRESETS } from '../src/music/filters/index.js';
 
-// 1. Commands: exactly 49 top-level, unique names & aliases
-assert.equal(ALL_COMMANDS.length, 49, 'Expected 49 top-level commands');
+// 1. Commands: exactly 61 top-level, unique names & aliases
+assert.equal(ALL_COMMANDS.length, 61, 'Expected 61 top-level commands');
 const seenCmds = new Set();
 for (const c of ALL_COMMANDS) {
   assert.ok(!seenCmds.has(c.name), `Duplicate command: ${c.name}`);

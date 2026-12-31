@@ -121,7 +121,7 @@ test('HTTP REST API serves health, commands, features, status, and fails closed 
 
     const cmds = await fetch(`${base}/api/v1/commands`);
     assert.equal(cmds.status, 200);
-    assert.equal((await cmds.json()).commands.length, 49);
+    assert.equal((await cmds.json()).commands.length, 61);
 
     const feats = await fetch(`${base}/api/v1/features`);
     assert.equal(feats.status, 200);

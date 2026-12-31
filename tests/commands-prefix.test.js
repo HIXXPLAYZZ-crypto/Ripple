@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { parsePrefixMessage } from '../src/commands/prefix.js';
 import { ALL_COMMANDS, CommandCategory, commandBreakdown, resolveCommand } from '../src/commands/registry.js';
 
-test('all 49 top-level commands registered with expected category counts and unique names/aliases', () => {
-  assert.equal(ALL_COMMANDS.length, 49);
+test('all 61 top-level commands registered with expected category counts and unique names/aliases', () => {
+  assert.equal(ALL_COMMANDS.length, 61);
   const counts = {};
   const seen = new Set();
   for (const c of ALL_COMMANDS) {
@@ -16,16 +16,16 @@ test('all 49 top-level commands registered with expected category counts and uni
     }
     counts[c.category] = (counts[c.category] || 0) + 1;
   }
-  assert.equal(counts[CommandCategory.MUSIC], 28);
+  assert.equal(counts[CommandCategory.MUSIC], 37);
   assert.equal(counts[CommandCategory.CONFIGURATION], 10);
   assert.equal(counts[CommandCategory.PLAYLISTS], 1);
   assert.equal(counts[CommandCategory.USER], 4);
-  assert.equal(counts[CommandCategory.ADMINISTRATION], 6);
+  assert.equal(counts[CommandCategory.ADMINISTRATION], 9);
 
   const brk = commandBreakdown();
-  assert.equal(brk.top_level, 49);
+  assert.equal(brk.top_level, 61);
   assert.ok(brk.subcommands >= 17);
-  assert.ok(brk.aliases >= 21);
+  assert.ok(brk.aliases >= 30);
 });
 
 test('all required aliases resolve including botstats aliases and preserved /stats', () => {
@@ -36,7 +36,9 @@ test('all required aliases resolve including botstats aliases and preserved /sta
     ['save', 'grab'], ['changeprefix', 'setprefix'], ['set-prefix', 'setprefix'],
     ['prefixset', 'setprefix'], ['h', 'help'], ['commands', 'help'],
     ['botinfo', 'botstats'], ['bi', 'botstats'], ['status', 'botstats'],
-    ['stats', 'stats'],
+    ['stats', 'stats'], ['find', 'search'], ['fs', 'forceskip'], ['vs', 'voteskip'],
+    ['dedupe', 'removedupes'], ['clearfilters', 'resetfilters'], ['cleanup', 'leavecleanup'],
+    ['skipto', 'jump'], ['disconnect', 'leave'], ['plan', 'premium'],
   ];
   for (const [alias, name] of expected) {
     assert.equal(resolveCommand(alias)?.name, name, `Alias ${alias} should resolve to ${name}`);

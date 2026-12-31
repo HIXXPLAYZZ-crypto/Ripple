@@ -2,7 +2,7 @@
  * Music (28 commands) & Playlist (1 command w/ 7 subcommands) shared domain handlers.
  */
 
-import { EmbedBuilder } from 'discord.js';
+import { ActionRowBuilder, EmbedBuilder, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } from 'discord.js';
 import { BRAND_COLORS } from '../../monitoring/embeds.js';
 import { parseFilterPreset } from '../../music/filters/index.js';
 import { LoopMode, loopModeLabel } from '../../music/player/index.js';
@@ -364,6 +364,138 @@ export async function handleMusicCommand(core, name, ctx, args) {
         ),
         ephemeral: true,
       };
+    }
+
+    case 'search': {
+      const query = args.join(' ').trim();
+      if (!query) throw RippleError.validation('Usage: `search <song title>`');
+      const res = await core.resolveTracks(query, ctx.userId, ctx.username);
+      if (!res.tracks.length) {
+        return { embed: okEmbed('No Results', `No playable tracks found for \`${truncate(query, 80)}\`.`) };
+      }
+      const choices = res.tracks.slice(0, 10);
+      core.panelCoord.setSuggestions(`search:${gid}:${ctx.userId}`, choices);
+      const menu = new StringSelectMenuBuilder()
+        .setCustomId(`ripple:v1:search:select:${ctx.userId}`)
+        .setPlaceholder('Select a track to play')
+        .addOptions(
+          choices.map((t, i) =>
+            new StringSelectMenuOptionBuilder()
+              .setLabel(`${i + 1}. ${truncate(t.title, 85)}`)
+              .setValue(truncate(t.identifier || String(i), 100))
+              .setDescription(`${truncate(t.author, 50)} • ${t.is_stream ? 'LIVE' : formatDurationMs(t.length_ms)}`),
+          ),
+        );
+      return {
+        embed: okEmbed(
+          'Search Results',
+          choices
+            .map((t, i) => `\`${i + 1}.\` **${truncate(t.title, 52)}** — *${truncate(t.author, 28)}* (\`${t.is_stream ? 'LIVE' : formatDurationMs(t.length_ms)}\`)`)
+            .join('\n'),
+        ),
+        components: [new ActionRowBuilder().addComponents(menu)],
+      };
+    }
+
+    case 'forceskip': {
+      const snap = await core.executePlaybackAction(gid, { type: 'skip' }, ctx.userId);
+      return {
+        embed: okEmbed(
+          'Force Skipped',
+          snap.current ? `Now playing **${truncate(snap.current.title, 60)}**.` : 'Queue is now empty.',
+        ),
+      };
+    }
+
+    case 'voteskip': {
+      const listenerCount = Math.max(1, Number(ctx.voiceListenerCount || 1));
+      const r = await core.players.send(
+        gid,
+        { type: 'voteSkip', userId: ctx.userId, listenerCount, ratio: cfg?.vote_skip_ratio ?? 0.5 },
+        defVol,
+        token,
+      );
+      if (r.skipped) {
+        if (r.nextTrack) await core.syncPlayerToLavalink(gid, r.snapshot, { playTrack: r.nextTrack });
+        else await core.nodes.destroyPlayer(gid);
+        await core.persistAndPublishSnapshot(gid, r.snapshot, 'TRACK_START');
+        await core.panelHooks?.editActive?.(gid, true);
+        return {
+          embed: okEmbed(
+            'Vote Skip Passed',
+            `Votes: **${r.votes}/${r.required}** — ${r.nextTrack ? `Now playing **${truncate(r.nextTrack.title, 60)}**.` : 'Queue is now empty.'}`,
+          ),
+        };
+      }
+      return {
+        embed: okEmbed('Vote Skip Recorded', `Votes to skip: **${r.votes}/${r.required}** needed.`),
+      };
+    }
+
+    case 'removedupes': {
+      const r = await core.players.send(gid, { type: 'removedupes' }, defVol, token);
+      await core.persistAndPublishSnapshot(gid, r.snapshot, 'QUEUE_UPDATE');
+      await core.panelHooks?.editActive?.(gid, true);
+      return { embed: okEmbed('Duplicates Removed', `Removed **${r.removed}** duplicate track(s) from the queue.`) };
+    }
+
+    case 'swap': {
+      const a = parseInt(args[0], 10);
+      const b = parseInt(args[1], 10);
+      if (!a || !b) throw RippleError.validation('Usage: `swap <pos1> <pos2>`');
+      const r = await core.players.send(gid, { type: 'swap', a, b }, defVol, token);
+      await core.persistAndPublishSnapshot(gid, r.snapshot, 'QUEUE_UPDATE');
+      await core.panelHooks?.editActive?.(gid, true);
+      return {
+        embed: okEmbed(
+          'Tracks Swapped',
+          `Swapped **#${a}** (**${truncate(r.second.title, 40)}**) with **#${b}** (**${truncate(r.first.title, 40)}**).`,
+        ),
+      };
+    }
+
+    case 'resetfilters': {
+      const snap = await core.executePlaybackAction(gid, { type: 'toggle_filter', preset: 'reset' }, ctx.userId);
+      void snap;
+      return { embed: okEmbed('Filters Reset', 'Cleared all active DSP audio filters and voice effects.') };
+    }
+
+    case 'speed': {
+      const val = Number(args[0]);
+      if (!Number.isFinite(val) || val < 0.5 || val > 2.0) {
+        throw RippleError.validation('Usage: `speed <0.5 - 2.0>` (e.g. `speed 1.25`)');
+      }
+      const cur = core.players.getSnapshot(gid).filters.voice_effects;
+      const r = await core.players.send(gid, { type: 'setVoiceEffects', pitch: cur.pitch, speed: val, rate: cur.rate }, defVol, token);
+      await core.syncPlayerToLavalink(gid, r.snapshot, { includeFilters: true });
+      await core.persistAndPublishSnapshot(gid, r.snapshot, 'FILTER_UPDATE');
+      await core.panelHooks?.editActive?.(gid, true);
+      return { embed: okEmbed('Speed Updated', `Playback speed set to **${val.toFixed(2)}x**.`) };
+    }
+
+    case 'pitch': {
+      const val = Number(args[0]);
+      if (!Number.isFinite(val) || val < 0.5 || val > 2.0) {
+        throw RippleError.validation('Usage: `pitch <0.5 - 2.0>` (e.g. `pitch 0.9`)');
+      }
+      const cur = core.players.getSnapshot(gid).filters.voice_effects;
+      const r = await core.players.send(gid, { type: 'setVoiceEffects', pitch: val, speed: cur.speed, rate: cur.rate }, defVol, token);
+      await core.syncPlayerToLavalink(gid, r.snapshot, { includeFilters: true });
+      await core.persistAndPublishSnapshot(gid, r.snapshot, 'FILTER_UPDATE');
+      await core.panelHooks?.editActive?.(gid, true);
+      return { embed: okEmbed('Pitch Updated', `Voice pitch set to **${val.toFixed(2)}x**.`) };
+    }
+
+    case 'leavecleanup': {
+      const r = await core.players.send(
+        gid,
+        { type: 'leavecleanup', memberIds: ctx.voiceMemberIds || [ctx.userId] },
+        defVol,
+        token,
+      );
+      await core.persistAndPublishSnapshot(gid, r.snapshot, 'QUEUE_UPDATE');
+      await core.panelHooks?.editActive?.(gid, true);
+      return { embed: okEmbed('Queue Cleaned', `Removed **${r.removed}** track(s) requested by users who left voice.`) };
     }
 
     case 'playlist':

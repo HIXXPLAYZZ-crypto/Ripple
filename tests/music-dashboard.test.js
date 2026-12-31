@@ -177,3 +177,27 @@ test('TrackExceptionEvent logs without double-advancing queue before paired Trac
     await core.shutdown();
   }
 });
+
+test('player actor handles swap, removedupes, leavecleanup, and voteSkip cleanly', async () => {
+  const pm = new PlayerManager();
+  const t1 = makeTrack(1);
+  const t2 = makeTrack(2);
+  const t3 = { ...makeTrack(2), entry_id: 'dup2', requester_id: '999' };
+  const t4 = { ...makeTrack(4), requester_id: '777' };
+  await pm.send('g2', { type: 'enqueue', tracks: [t1, t2, t3, t4] });
+
+  const dd = await pm.send('g2', { type: 'removedupes' });
+  assert.equal(dd.removed, 1);
+
+  const sw = await pm.send('g2', { type: 'swap', a: 1, b: 2 });
+  assert.equal(sw.snapshot.queue[0].identifier, 'id4');
+  assert.equal(sw.snapshot.queue[1].identifier, 'id2');
+
+  const lc = await pm.send('g2', { type: 'leavecleanup', memberIds: ['1'] });
+  assert.equal(lc.removed, 1);
+
+  const vs1 = await pm.send('g2', { type: 'voteSkip', userId: 'u1', listenerCount: 3, ratio: 0.5 });
+  assert.equal(vs1.skipped, false);
+  const vs2 = await pm.send('g2', { type: 'voteSkip', userId: 'u2', listenerCount: 3, ratio: 0.5 });
+  assert.equal(vs2.skipped, true);
+});

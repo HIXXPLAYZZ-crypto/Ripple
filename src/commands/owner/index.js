@@ -11,6 +11,8 @@ import {
   buildBotstatsShardsEmbed,
   buildBotstatsSystemEmbed,
 } from '../../monitoring/embeds.js';
+import { formatUptimeHuman } from '../../utils/format.js';
+import { buildAvailableFeaturesEmbed } from '../../music/dashboard/index.js';
 import { ExecutionContext, FeatureId } from '../../premium/registry.js';
 import { EntitlementService } from '../../premium/service.js';
 import { RippleError } from '../../utils/errors.js';
@@ -138,6 +140,46 @@ export async function handleAdminCommand(core, name, ctx, args) {
         };
       }
       return { embed: buildBotstatsOverviewEmbed(report), components: buildBotstatsButtons(false) };
+    }
+
+    case 'premium': {
+      const isOwner = await core.entitlements.isAuthorizedBotOwner(ctx.userId);
+      const ent = ctx.guildId
+        ? await core.entitlements.getGuildEntitlementSafe(ctx.guildId).catch(() => null)
+        : null;
+      const plan = isOwner
+        ? 'Bot Owner (Permanent Bypass)'
+        : ent?.is_actively_entitled
+          ? ent.status === 'lifetime'
+            ? 'Premium (Lifetime)'
+            : `Premium (until ${ent.expires_at ? ent.expires_at.slice(0, 10) : 'active'})`
+          : 'Free';
+      const embed = buildAvailableFeaturesEmbed().setTitle(`Ripple Plan — ${plan}`);
+      return { embed, ephemeral: true };
+    }
+
+    case 'uptime': {
+      const upSecs = core.telemetry.uptimeSecs();
+      const startedUnix = Math.floor(Date.now() / 1000) - upSecs;
+      return {
+        embed: okEmbed(
+          'Ripple Uptime',
+          `Uptime: **${formatUptimeHuman(upSecs)}**\nStarted: <t:${startedUnix}:R>\nActive Players: **${core.players.activeCount()}**`,
+        ),
+        ephemeral: true,
+      };
+    }
+
+    case 'support': {
+      const lines = [`[Dashboard](${core.config.auth.dashboardUrl})`];
+      const sup = core.entitlements.supportUrl();
+      const upg = core.entitlements.upgradeUrl();
+      if (sup) lines.push(`[Support Server](${sup})`);
+      if (upg) lines.push(`[Explore Premium](${upg})`);
+      return {
+        embed: okEmbed('Ripple Support & Links', lines.join('\n')),
+        ephemeral: true,
+      };
     }
 
     default:

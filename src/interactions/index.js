@@ -283,6 +283,41 @@ export async function handleComponentInteraction(core, interaction, permCtx) {
     return;
   }
 
+  // --- Interactive /search Track Picker ---
+  if (customId.startsWith('ripple:v1:search:select:')) {
+    const ownerId = customId.split(':').pop();
+    if (ownerId && String(interaction.user.id) !== ownerId) {
+      await interaction.reply({ embeds: [infoEmbed('Not Your Search', 'Run `/search` to pick your own track.')], ephemeral: true });
+      return;
+    }
+    if (!permCtx.userVoiceChannelId) throw RippleError.validation('Join a voice channel first.');
+    const selectedId = interaction.values?.[0];
+    const results = core.panelCoord.getSuggestions(`search:${gid}:${ownerId}`);
+    const track = results.find((t) => (t.identifier || '') === selectedId) || results[0];
+    if (!track) throw RippleError.notFound('Search results expired. Run `/search` again.');
+    await interaction.deferUpdate();
+    const cfg = await core.getGuildConfig(gid);
+    const enq = await core.players.send(
+      gid,
+      { type: 'enqueue', tracks: [track], voiceChannelId: permCtx.userVoiceChannelId, textChannelId: interaction.channelId },
+      cfg?.default_volume ?? 80,
+    );
+    core.voiceSender?.(gid, permCtx.userVoiceChannelId);
+    const trackToStart = enq.startedTrack || (!enq.snapshot.playing && enq.snapshot.current ? enq.snapshot.current : null);
+    if (trackToStart) {
+      await core.ensureVoiceReady?.(gid, permCtx.userVoiceChannelId, 5000);
+      await core.syncPlayerToLavalink(gid, enq.snapshot, { playTrack: trackToStart });
+      core.panelHooks?.warmSuggestions?.(gid, trackToStart);
+    }
+    await core.persistAndPublishSnapshot(gid, enq.snapshot, 'QUEUE_UPDATE');
+    await core.panelHooks?.reposition?.(gid, interaction.channelId);
+    await interaction.editReply({
+      embeds: [infoEmbed(trackToStart ? 'Now Playing' : 'Added to Queue', `**${truncate(track.title, 70)}** by *${truncate(track.author, 40)}*`)],
+      components: [],
+    });
+    return;
+  }
+
   // --- Suggested Songs Select Menu ---
   if (customId === SUGGESTED_SELECT_ID) {
     const selectedId = interaction.values?.[0];

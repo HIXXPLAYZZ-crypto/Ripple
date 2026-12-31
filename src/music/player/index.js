@@ -59,6 +59,7 @@ class GuildPlayerActor {
     this.state.volume = Math.min(150, Math.max(0, Number(defaultVolume ?? 80)));
     this.state.fencing_token = fencingToken;
     this.history = [];
+    this.voteSkips = new Set();
     this.lastEventKey = null;
     this.tail = Promise.resolve();
     this.pendingCount = 0;
@@ -247,8 +248,67 @@ export class PlayerManager {
       s.position_ms = 0;
       s.playing = Boolean(next);
       s.paused = false;
+      actor.voteSkips.clear();
       actor.bumpRevision();
       return { nextTrack: next, snapshot: actor.snapshot() };
+    }
+
+    if (type === 'swap') {
+      const a = Math.floor(Number(cmd.a)) - 1;
+      const b = Math.floor(Number(cmd.b)) - 1;
+      if (a < 0 || a >= s.queue.length || b < 0 || b >= s.queue.length) {
+        throw RippleError.validation(`Positions must be between 1 and ${s.queue.length}.`);
+      }
+      if (a === b) throw RippleError.validation('Choose two different queue positions to swap.');
+      [s.queue[a], s.queue[b]] = [s.queue[b], s.queue[a]];
+      actor.bumpRevision();
+      return { first: s.queue[a], second: s.queue[b], snapshot: actor.snapshot() };
+    }
+
+    if (type === 'removedupes') {
+      const seen = new Set();
+      if (s.current) seen.add(`${s.current.source}:${s.current.identifier}`);
+      const before = s.queue.length;
+      s.queue = s.queue.filter((t) => {
+        const key = `${t.source}:${t.identifier}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      const removed = before - s.queue.length;
+      actor.bumpRevision();
+      return { removed, snapshot: actor.snapshot() };
+    }
+
+    if (type === 'leavecleanup') {
+      const present = new Set((cmd.memberIds || []).map(String));
+      const before = s.queue.length;
+      s.queue = s.queue.filter((t) => present.has(String(t.requester_id)));
+      const removed = before - s.queue.length;
+      actor.bumpRevision();
+      return { removed, snapshot: actor.snapshot() };
+    }
+
+    if (type === 'voteSkip') {
+      if (!s.current) throw RippleError.conflict('Nothing is currently playing.');
+      actor.voteSkips.add(String(cmd.userId));
+      const votes = actor.voteSkips.size;
+      const required = Math.max(1, Math.ceil(Number(cmd.listenerCount || 1) * Number(cmd.ratio || 0.5)));
+      if (votes >= required) {
+        const prev = s.current;
+        actor.history.unshift(prev);
+        if (actor.history.length > MAX_HISTORY_SIZE) actor.history.pop();
+        if (s.loop_mode === LoopMode.QUEUE) s.queue.push(prev);
+        const next = s.queue.shift() ?? null;
+        s.current = next;
+        s.position_ms = 0;
+        s.playing = Boolean(next);
+        s.paused = false;
+        actor.voteSkips.clear();
+        actor.bumpRevision();
+        return { skipped: true, votes, required, nextTrack: next, snapshot: actor.snapshot() };
+      }
+      return { skipped: false, votes, required, snapshot: actor.snapshot() };
     }
 
     if (type === 'previous') {

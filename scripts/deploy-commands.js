@@ -43,17 +43,19 @@ function buildSlashPayload() {
           .addStringOption((o) => o.setName('value').setDescription('New prefix or none').setRequired(true)),
       );
       builder.addSubcommand((sc) => sc.setName('reset').setDescription('Reset to default prefix'));
-    } else if (spec.name === 'play' || spec.name === 'lyrics') {
-      builder.addStringOption((o) => o.setName('query').setDescription('Song title or URL').setRequired(spec.name === 'play'));
+    } else if (spec.name === 'play' || spec.name === 'lyrics' || spec.name === 'search') {
+      builder.addStringOption((o) => o.setName('query').setDescription('Song title or URL').setRequired(spec.name !== 'lyrics'));
+    } else if (spec.name === 'speed' || spec.name === 'pitch') {
+      builder.addStringOption((o) => o.setName('value').setDescription('Multiplier between 0.5 and 2.0 (e.g. 1.25)').setRequired(true));
     } else if (spec.name === 'volume' || spec.name === 'defaultvolume') {
       builder.addIntegerOption((o) => o.setName('volume').setDescription('Volume 0-150').setMinValue(0).setMaxValue(150).setRequired(spec.name === 'defaultvolume'));
     } else if (spec.name === 'seek' || spec.name === 'forward' || spec.name === 'rewind') {
       builder.addStringOption((o) => o.setName('time').setDescription('Duration (e.g. 1:30, 30s)').setRequired(spec.name === 'seek'));
     } else if (spec.name === 'remove' || spec.name === 'jump') {
       builder.addIntegerOption((o) => o.setName('index').setDescription('Queue position').setMinValue(1).setRequired(true));
-    } else if (spec.name === 'move') {
-      builder.addIntegerOption((o) => o.setName('index').setDescription('From position').setMinValue(1).setRequired(true));
-      builder.addStringOption((o) => o.setName('value').setDescription('To position').setRequired(true));
+    } else if (spec.name === 'move' || spec.name === 'swap') {
+      builder.addIntegerOption((o) => o.setName('index').setDescription(spec.name === 'swap' ? 'First position' : 'From position').setMinValue(1).setRequired(true));
+      builder.addStringOption((o) => o.setName('value').setDescription(spec.name === 'swap' ? 'Second position' : 'To position').setRequired(true));
     } else if (spec.name === 'filter') {
       builder.addStringOption((o) => o.setName('preset').setDescription('DSP filter preset').setRequired(true));
     } else if (spec.name === 'setprefix') {

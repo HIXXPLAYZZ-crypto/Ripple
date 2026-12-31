@@ -29,12 +29,19 @@ function buildPermContext(core, { user, member, guild, channelId, source, starte
   const isGuildOwner = Boolean(guild && String(guild.ownerId) === String(user.id));
   const isDeveloper = core.config.isDeveloper(user.id);
 
+  const vcChannel = member?.voice?.channel;
+  const nonBotVcIds = vcChannel?.members
+    ? [...vcChannel.members.values()].filter((m) => !m.user?.bot).map((m) => String(m.id))
+    : [];
+
   return {
     userId: String(user.id),
     username: user.username || 'unknown',
     guildId: guild ? String(guild.id) : null,
     channelId: String(channelId || ''),
     userVoiceChannelId: member?.voice?.channelId ? String(member.voice.channelId) : null,
+    voiceMemberIds: nonBotVcIds,
+    voiceListenerCount: Math.max(1, nonBotVcIds.length),
     memberRoleIds: member?.roles?.cache ? [...member.roles.cache.keys()].map(String) : [],
     isAdministrator: isAdmin,
     isGuildOwner,
@@ -63,7 +70,7 @@ function extractSlashArgs(interaction, spec) {
   const sub = opts.getSubcommand(false);
   if (sub) args.push(sub);
 
-  if (spec.name === 'move') {
+  if (spec.name === 'move' || spec.name === 'swap') {
     const from = opts.getInteger('index', false);
     const to = opts.getString('value', false);
     if (from !== null) args.push(String(from));
