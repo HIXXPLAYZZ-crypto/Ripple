@@ -55,7 +55,19 @@ export async function handleMusicCommand(core, name, ctx, args) {
       }
       core.voiceSender?.(gid, ctx.userVoiceChannelId);
       if (enq.startedTrack) {
-        await core.syncPlayerToLavalink(gid, enq.snapshot, { playTrack: enq.startedTrack });
+        const voiceReady = await core.ensureVoiceReady?.(gid, ctx.userVoiceChannelId, 5000);
+        if (voiceReady === false) {
+          core.logger?.warn({ guildId: gid, channelId: ctx.userVoiceChannelId }, 'Starting track without confirmed voice handshake');
+        }
+        const synced = await core.syncPlayerToLavalink(gid, enq.snapshot, { playTrack: enq.startedTrack });
+        if (!synced) {
+          return {
+            embed: okEmbed(
+              'Playback Failed to Start',
+              `Resolved **${truncate(enq.startedTrack.title, 70)}**, but the audio node did not accept playback. Check Lavalink logs / voice connection.`,
+            ),
+          };
+        }
         if (core.db) core.db.recordHistory(ctx.userId, gid, enq.startedTrack).catch(() => {});
         core.panelHooks?.warmSuggestions?.(gid, enq.startedTrack);
       }
@@ -332,6 +344,7 @@ export async function handleMusicCommand(core, name, ctx, args) {
     case 'leave': {
       const r = await core.players.send(gid, { type: 'disconnect' }, defVol, token);
       await core.nodes.destroyPlayer(gid);
+      core.clearVoiceState?.(gid);
       core.voiceSender?.(gid, null);
       await core.persistAndPublishSnapshot(gid, r.snapshot, 'TRACK_END');
       await core.panelHooks?.editActive?.(gid, true);
@@ -444,6 +457,7 @@ async function handlePlaylistCommand(core, ctx, args) {
     );
     core.voiceSender?.(ctx.guildId, ctx.userVoiceChannelId);
     if (enq.startedTrack) {
+      await core.ensureVoiceReady?.(ctx.guildId, ctx.userVoiceChannelId, 5000);
       await core.syncPlayerToLavalink(ctx.guildId, enq.snapshot, { playTrack: enq.startedTrack });
     }
     await core.persistAndPublishSnapshot(ctx.guildId, enq.snapshot, 'QUEUE_UPDATE');

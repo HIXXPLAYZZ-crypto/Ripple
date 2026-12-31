@@ -385,7 +385,7 @@ export class LavalinkNodePool extends EventEmitter {
   async updatePlayer(guildId, payload, noReplace = false) {
     const node = this.getNodeForGuild(guildId);
     if (!node || !node.sessionId) {
-      this.logger?.debug({ guildId }, 'Skipping Lavalink player PATCH (node session not ready)');
+      this.logger?.warn({ guildId, node: node?.name || null }, 'Skipping Lavalink player PATCH (node WebSocket session not ready)');
       return null;
     }
     node.guildSessions.add(String(guildId));

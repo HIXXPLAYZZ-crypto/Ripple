@@ -304,7 +304,11 @@ export async function handleComponentInteraction(core, interaction, permCtx) {
       voiceChannelId: permCtx.userVoiceChannelId,
       textChannelId: interaction.channelId,
     });
-    if (enq.startedTrack) await core.syncPlayerToLavalink(gid, enq.snapshot, { playTrack: enq.startedTrack });
+    if (enq.startedTrack) {
+      core.voiceSender?.(gid, permCtx.userVoiceChannelId);
+      await core.ensureVoiceReady?.(gid, permCtx.userVoiceChannelId, 5000);
+      await core.syncPlayerToLavalink(gid, enq.snapshot, { playTrack: enq.startedTrack });
+    }
     await core.persistAndPublishSnapshot(gid, enq.snapshot, 'QUEUE_UPDATE');
     await core.panelHooks?.reposition?.(gid, interaction.channelId);
     await interaction.editReply({ embeds: [infoEmbed('Queued Suggestion', `Added **${truncate(res.tracks[0].title, 60)}**.`)] });

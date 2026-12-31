@@ -167,20 +167,29 @@ export class RippleCore {
     return this.nodes.loadTracks(searchInput, requesterId, requesterName);
   }
 
-  async syncPlayerToLavalink(guildId, snapshot, { playTrack = null, seekMs = null } = {}) {
+  async syncPlayerToLavalink(guildId, snapshot, { playTrack = null, seekMs = null, includeFilters = false } = {}) {
     const payload = { volume: snapshot.volume };
     if (playTrack) {
       payload.track = { encoded: playTrack.encoded };
       payload.paused = false;
       payload.position = seekMs ?? 0;
+      const voice = this.getVoicePayload?.(guildId);
+      if (voice) payload.voice = voice;
     } else if (seekMs !== null) {
       payload.position = seekMs;
     }
-    payload.paused = snapshot.paused;
-    payload.filters = buildLavalinkFiltersPayload(snapshot.filters);
-    await this.nodes.updatePlayer(guildId, payload, false).catch((err) => {
-      this.logger?.debug({ guildId, err: err.message }, 'Lavalink player sync deferred');
-    });
+    payload.paused = Boolean(playTrack ? false : snapshot.paused);
+    const filtersPayload = buildLavalinkFiltersPayload(snapshot.filters);
+    if (includeFilters || Object.keys(filtersPayload).length > 0) {
+      payload.filters = filtersPayload;
+    }
+    try {
+      const res = await this.nodes.updatePlayer(guildId, payload, false);
+      return Boolean(res);
+    } catch (err) {
+      this.logger?.warn({ guildId, err: err.message }, 'Lavalink player PATCH failed');
+      return false;
+    }
   }
 
   async persistAndPublishSnapshot(guildId, snapshot, eventType = 'PLAYER_STATE') {
@@ -196,13 +205,42 @@ export class RippleCore {
   async handleLavalinkTrackEvent(msg) {
     const gid = msg.guildId;
     if (!gid) return;
+    if (msg.type === 'TrackExceptionEvent') {
+      this.logger?.warn(
+        {
+          guildId: gid,
+          track: msg.track?.info?.title,
+          severity: msg.exception?.severity,
+          message: msg.exception?.message,
+          cause: msg.exception?.cause,
+        },
+        'Lavalink TrackExceptionEvent — waiting for paired TrackEndEvent',
+      );
+      return;
+    }
+    if (msg.type === 'WebSocketClosedEvent') {
+      this.logger?.warn(
+        { guildId: gid, code: msg.code, reason: msg.reason, byRemote: msg.byRemote },
+        'Lavalink Discord voice WebSocket closed',
+      );
+      if (msg.byRemote && msg.code !== 4014) {
+        this.clearVoiceState?.(gid);
+      }
+      return;
+    }
     if (msg.type === 'TrackEndEvent') {
+      if (msg.reason === 'loadFailed') {
+        this.logger?.warn(
+          { guildId: gid, track: msg.track?.info?.title, reason: msg.reason },
+          'Lavalink TrackEndEvent (loadFailed)',
+        );
+      }
       const cfg = await this.getGuildConfig(gid).catch(() => null);
       const res = await this.players.send(
         gid,
         {
           type: 'trackEnded',
-          eventId: `${msg.track?.encoded || ''}:${Date.now()}`,
+          eventId: `${msg.track?.encoded || ''}:${msg.reason || ''}:${Date.now()}`,
           reason: msg.reason || 'finished',
           encoded: msg.track?.encoded || '',
         },
@@ -212,7 +250,7 @@ export class RippleCore {
 
       let nextTrack = res.nextTrack;
       // Optional autoplay lookup if queue exhausted
-      if (!nextTrack && res.snapshot.autoplay && res.endedTrack) {
+      if (!nextTrack && res.snapshot.autoplay && res.endedTrack && msg.reason !== 'loadFailed') {
         try {
           const related = await this.resolveTracks(
             `${res.endedTrack.author} ${res.endedTrack.title}`,
@@ -235,17 +273,18 @@ export class RippleCore {
         if (this.db) {
           this.db.recordHistory(nextTrack.requester_id, gid, nextTrack).catch(() => {});
         }
-      } else if (!res.snapshot.stay_247) {
+      } else if (!res.snapshot.stay_247 && msg.reason !== 'loadFailed') {
         await this.nodes.destroyPlayer(gid).catch(() => {});
+        this.clearVoiceState?.(gid);
       }
 
       await this.persistAndPublishSnapshot(gid, res.snapshot, nextTrack ? 'TRACK_START' : 'TRACK_END');
       await this.panelHooks?.editActive(gid, true);
-    } else if (msg.type === 'TrackExceptionEvent' || msg.type === 'TrackStuckEvent') {
-      this.logger?.warn({ guildId: gid, type: msg.type, exception: msg.exception?.message }, 'Lavalink track issue; advancing');
+    } else if (msg.type === 'TrackStuckEvent') {
+      this.logger?.warn({ guildId: gid, thresholdMs: msg.thresholdMs, track: msg.track?.info?.title }, 'Lavalink TrackStuckEvent; advancing');
       const res = await this.players.send(gid, {
         type: 'trackEnded',
-        eventId: `${msg.type}:${Date.now()}`,
+        eventId: `stuck:${msg.track?.encoded || ''}:${Date.now()}`,
         reason: 'loadFailed',
         encoded: msg.track?.encoded || '',
       });
@@ -298,6 +337,7 @@ export class RippleCore {
       const r = await this.players.send(gid, { type: 'stop', keepConnected: cfg?.stay_247 }, defaultVol, token);
       if (!cfg?.stay_247) {
         await this.nodes.destroyPlayer(gid);
+        this.clearVoiceState?.(gid);
         this.voiceSender?.(gid, null);
       } else {
         await this.nodes.updatePlayer(gid, { track: { encoded: null } });
@@ -340,7 +380,7 @@ export class RippleCore {
     }
     if (type === 'toggle_filter') {
       const r = await this.players.send(gid, { type: 'toggleFilter', preset: action.preset }, defaultVol, token);
-      await this.syncPlayerToLavalink(gid, r.snapshot);
+      await this.syncPlayerToLavalink(gid, r.snapshot, { includeFilters: true });
       await this.persistAndPublishSnapshot(gid, r.snapshot, 'FILTER_UPDATE');
       await this.panelHooks?.editActive(gid, true);
       return r.snapshot;

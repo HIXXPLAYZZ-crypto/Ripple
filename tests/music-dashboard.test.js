@@ -132,3 +132,48 @@ test('player actor serializes 20 concurrent enqueues and supports skip/prev/move
   toggleFilterPreset(f, 'reset');
   assert.deepEqual(buildLavalinkFiltersPayload(f), {});
 });
+
+test('TrackExceptionEvent logs without double-advancing queue before paired TrackEndEvent', async () => {
+  const { RippleCore } = await import('../src/services/core.js');
+  const { loadConfig } = await import('../src/config/index.js');
+  const cfg = loadConfig(
+    {
+      DISCORD_TOKEN: 'dummy',
+      DISCORD_CLIENT_ID: '123456789012345678',
+      DATABASE_URL: 'postgres://ripple:pass@localhost:5432/ripple',
+      LAVALINK_NODE_1_HOST: 'localhost',
+      LAVALINK_NODE_1_PASSWORD: 'pw',
+      ENVIRONMENT: 'development',
+    },
+    'all',
+  );
+  const warnings = [];
+  const logger = { warn: (obj, msg) => warnings.push({ obj, msg }), debug: () => {}, info: () => {} };
+  const core = await RippleCore.create(cfg, logger, { skipDb: true, skipRedis: true });
+  try {
+    await core.players.send('g99', { type: 'enqueue', tracks: [makeTrack(1), makeTrack(2)] });
+    assert.equal(core.players.getSnapshot('g99').current.identifier, 'id1');
+
+    // TrackExceptionEvent must NOT skip Track 1 yet (paired TrackEndEvent advances once)
+    await core.handleLavalinkTrackEvent({
+      type: 'TrackExceptionEvent',
+      guildId: 'g99',
+      track: { info: { title: 'Track 1' }, encoded: 'enc1' },
+      exception: { severity: 'fault', message: 'YouTube playback blocked', cause: 'RuntimeException' },
+    });
+    assert.equal(core.players.getSnapshot('g99').current.identifier, 'id1');
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].obj.message, 'YouTube playback blocked');
+
+    // Now paired TrackEndEvent advances cleanly to Track 2 (NOT skipping Track 2!)
+    await core.handleLavalinkTrackEvent({
+      type: 'TrackEndEvent',
+      guildId: 'g99',
+      reason: 'loadFailed',
+      track: { info: { title: 'Track 1' }, encoded: 'enc1' },
+    });
+    assert.equal(core.players.getSnapshot('g99').current.identifier, 'id2');
+  } finally {
+    await core.shutdown();
+  }
+});

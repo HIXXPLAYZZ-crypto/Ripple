@@ -83,8 +83,102 @@ function extractSlashArgs(interaction, spec) {
 
 export function registerDiscordEvents(client, core) {
   const logger = core.logger;
-  const voiceStateCache = new Map(); // guildId -> { sessionId, event }
+  const voiceStateCache = new Map(); // guildId -> { sessionId, channelId, event, forwardedKey }
+  const voiceWaiters = new Map(); // guildId -> Array<{ channelId, resolve, reject, timer }>
   let lastEmptyContentWarn = 0;
+
+  function resolveVoiceWaiters(gid, channelId) {
+    const waiters = voiceWaiters.get(gid);
+    if (!waiters?.length) return;
+    const remaining = [];
+    for (const w of waiters) {
+      if (!w.channelId || !channelId || String(w.channelId) === String(channelId)) {
+        clearTimeout(w.timer);
+        w.resolve(true);
+      } else {
+        remaining.push(w);
+      }
+    }
+    if (remaining.length) voiceWaiters.set(gid, remaining);
+    else voiceWaiters.delete(gid);
+  }
+
+  function rejectVoiceWaiters(gid, err) {
+    const waiters = voiceWaiters.get(gid);
+    if (!waiters?.length) return;
+    voiceWaiters.delete(gid);
+    for (const w of waiters) {
+      clearTimeout(w.timer);
+      w.reject(err);
+    }
+  }
+
+  async function forwardVoiceIfReady(gid) {
+    const cur = voiceStateCache.get(gid);
+    if (!cur?.sessionId || !cur?.event?.token || !cur?.event?.endpoint) return false;
+    const key = `${cur.sessionId}:${cur.channelId || ''}:${cur.event.token}:${cur.event.endpoint}`;
+    if (cur.forwardedKey === key) return true;
+    const voicePayload = {
+      token: cur.event.token,
+      endpoint: cur.event.endpoint,
+      sessionId: cur.sessionId,
+      ...(cur.channelId ? { channelId: String(cur.channelId) } : {}),
+    };
+    try {
+      await core.nodes.updatePlayer(gid, { voice: voicePayload });
+      cur.forwardedKey = key;
+      resolveVoiceWaiters(gid, cur.channelId);
+      return true;
+    } catch (err) {
+      logger?.warn({ guildId: gid, err: err.message }, 'Failed to forward voice state to Lavalink');
+      return false;
+    }
+  }
+
+  core.getVoicePayload = (guildId) => {
+    const cur = voiceStateCache.get(String(guildId));
+    if (!cur?.sessionId || !cur?.event?.token || !cur?.event?.endpoint) return null;
+    return {
+      token: cur.event.token,
+      endpoint: cur.event.endpoint,
+      sessionId: cur.sessionId,
+      ...(cur.channelId ? { channelId: String(cur.channelId) } : {}),
+    };
+  };
+
+  core.clearVoiceState = (guildId) => {
+    const gid = String(guildId);
+    voiceStateCache.delete(gid);
+    rejectVoiceWaiters(gid, new Error('Voice state cleared'));
+  };
+
+  core.ensureVoiceReady = async (guildId, channelId, timeoutMs = 5000) => {
+    const gid = String(guildId);
+    const cur = voiceStateCache.get(gid);
+    if (
+      cur?.sessionId &&
+      cur?.event?.token &&
+      cur?.event?.endpoint &&
+      (!channelId || !cur.channelId || String(cur.channelId) === String(channelId))
+    ) {
+      const ok = await forwardVoiceIfReady(gid);
+      if (ok) return true;
+    }
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        const list = voiceWaiters.get(gid) || [];
+        const next = list.filter((w) => w.timer !== timer);
+        if (next.length) voiceWaiters.set(gid, next);
+        else voiceWaiters.delete(gid);
+        logger?.warn({ guildId: gid, channelId }, 'Timed out waiting for Discord voice handshake');
+        resolve(false);
+      }, timeoutMs);
+      timer.unref?.();
+      const list = voiceWaiters.get(gid) || [];
+      list.push({ channelId: channelId ? String(channelId) : null, resolve, reject: () => resolve(false), timer });
+      voiceWaiters.set(gid, list);
+    });
+  };
 
   function syncShardMetrics() {
     const shardId = client.shard?.ids?.[0] ?? 0;
@@ -127,25 +221,33 @@ export function registerDiscordEvents(client, core) {
   client.on('guildCreate', syncShardMetrics);
   client.on('guildDelete', syncShardMetrics);
 
-  // Raw voice forwarding to Lavalink v4
+  // Raw voice forwarding to Lavalink v4 (includes channelId required by Lavalink v4.1+)
   client.on('raw', (packet) => {
     if (!packet?.t || !packet?.d) return;
     if (packet.t === 'VOICE_STATE_UPDATE' && String(packet.d.user_id) === String(core.botId)) {
       const gid = String(packet.d.guild_id);
+      if (!packet.d.channel_id) {
+        voiceStateCache.delete(gid);
+        rejectVoiceWaiters(gid, new Error('Disconnected from voice channel'));
+        return;
+      }
       const cur = voiceStateCache.get(gid) || {};
       cur.sessionId = packet.d.session_id || null;
+      cur.channelId = String(packet.d.channel_id);
+      cur.forwardedKey = null;
       voiceStateCache.set(gid, cur);
-      if (cur.sessionId && cur.event) {
-        core.nodes.updatePlayer(gid, { voice: { ...cur.event, sessionId: cur.sessionId } }).catch(() => {});
-      }
+      forwardVoiceIfReady(gid).catch(() => {});
     } else if (packet.t === 'VOICE_SERVER_UPDATE') {
       const gid = String(packet.d.guild_id);
+      if (!packet.d.endpoint || !packet.d.token) {
+        logger?.warn({ guildId: gid }, 'Received incomplete VOICE_SERVER_UPDATE from Discord');
+        return;
+      }
       const cur = voiceStateCache.get(gid) || {};
       cur.event = { token: packet.d.token, endpoint: packet.d.endpoint };
+      cur.forwardedKey = null;
       voiceStateCache.set(gid, cur);
-      if (cur.sessionId && cur.event) {
-        core.nodes.updatePlayer(gid, { voice: { ...cur.event, sessionId: cur.sessionId } }).catch(() => {});
-      }
+      forwardVoiceIfReady(gid).catch(() => {});
     }
   });
 
