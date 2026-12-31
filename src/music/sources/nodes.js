@@ -345,9 +345,13 @@ export class LavalinkNodePool extends EventEmitter {
     } else if (
       !query.startsWith('ytsearch:') &&
       !query.startsWith('ytmsearch:') &&
-      !query.startsWith('scsearch:')
+      !query.startsWith('scsearch:') &&
+      !query.startsWith('spsearch:') &&
+      !query.startsWith('dzsearch:')
     ) {
-      query = `ytsearch:${query}`;
+      const defSource = (process.env.DEFAULT_SEARCH_SOURCE || 'ytsearch').trim().toLowerCase().replace(/:$/, '');
+      const allowed = new Set(['ytsearch', 'ytmsearch', 'scsearch', 'spsearch', 'dzsearch']);
+      query = `${allowed.has(defSource) ? defSource : 'ytsearch'}:${query}`;
     }
 
     const candidates = [

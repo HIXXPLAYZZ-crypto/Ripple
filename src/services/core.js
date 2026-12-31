@@ -257,6 +257,38 @@ export class RippleCore {
       if (res.duplicate || res.stale) return;
 
       let nextTrack = res.nextTrack;
+      // One-time SoundCloud fallback if a YouTube track fails to load (e.g. AWS IP login wall)
+      if (
+        msg.reason === 'loadFailed' &&
+        res.endedTrack &&
+        (res.endedTrack.source === 'youtube' || res.endedTrack.source === 'youtube_music') &&
+        !res.endedTrack._scFallback
+      ) {
+        try {
+          const scQuery = `scsearch:${res.endedTrack.title} ${res.endedTrack.author}`.trim();
+          const scRes = await this.nodes.loadTracks(
+            scQuery,
+            res.endedTrack.requester_id,
+            res.endedTrack.requester_name,
+          );
+          const candidate = scRes.tracks?.[0];
+          if (candidate) {
+            candidate._scFallback = true;
+            this.logger?.warn(
+              { guildId: gid, failedTitle: res.endedTrack.title, fallbackTitle: candidate.title },
+              'YouTube playback failed; falling back to SoundCloud',
+            );
+            const enq = await this.players.send(gid, { type: 'enqueue', tracks: [candidate] });
+            if (enq.startedTrack) {
+              nextTrack = enq.startedTrack;
+              res.snapshot = enq.snapshot;
+            }
+          }
+        } catch (err) {
+          this.logger?.warn({ guildId: gid, err: err.message }, 'SoundCloud fallback failed');
+        }
+      }
+
       // Optional autoplay lookup if queue exhausted
       if (!nextTrack && res.snapshot.autoplay && res.endedTrack && msg.reason !== 'loadFailed') {
         try {
