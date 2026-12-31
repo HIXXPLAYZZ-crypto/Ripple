@@ -27,7 +27,7 @@ export function attachPanelSync(client, core) {
     });
     if (!targetId) return null;
     try {
-      const ch = await client.channels.fetch(String(targetId));
+      const ch = client.channels.cache.get(String(targetId)) || (await client.channels.fetch(String(targetId)));
       if (!ch || !ch.isTextBased?.() || typeof ch.send !== 'function') return null;
       return ch;
     } catch {
@@ -100,8 +100,8 @@ export function attachPanelSync(client, core) {
       if (!active) return;
 
       try {
-        const ch = await client.channels.fetch(active.channelId);
-        const msg = await ch?.messages?.fetch(active.messageId);
+        const ch = client.channels.cache.get(active.channelId) || (await client.channels.fetch(active.channelId));
+        const msg = ch?.messages?.cache?.get(active.messageId) || (await ch?.messages?.fetch(active.messageId));
         if (!msg) throw new Error('missing_panel');
         const payload = await buildPayload(snap, false);
         await msg.edit(payload);

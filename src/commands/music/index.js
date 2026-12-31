@@ -33,6 +33,11 @@ export async function handleMusicCommand(core, name, ctx, args) {
     case 'play': {
       const query = args.join(' ').trim();
       if (!query) throw RippleError.validation('Usage: `play <song title or url>`');
+
+      // Start joining VC & Discord voice handshake IN PARALLEL with track resolution!
+      core.voiceSender?.(gid, ctx.userVoiceChannelId);
+      const voiceHandshake = core.ensureVoiceReady?.(gid, ctx.userVoiceChannelId, 5000) ?? Promise.resolve(true);
+
       const res = await core.resolveTracks(query, ctx.userId, ctx.username);
       if (!res.tracks.length) {
         return { embed: okEmbed('No Results', `No playable tracks found for \`${truncate(query, 80)}\`.`) };
@@ -53,10 +58,9 @@ export async function handleMusicCommand(core, name, ctx, args) {
       if (enq.added === 0) {
         return { embed: okEmbed('Already Queued', 'That track is already playing or in the queue.') };
       }
-      core.voiceSender?.(gid, ctx.userVoiceChannelId);
       const trackToStart = enq.startedTrack || (!enq.snapshot.playing && enq.snapshot.current ? enq.snapshot.current : null);
       if (trackToStart) {
-        const voiceReady = await core.ensureVoiceReady?.(gid, ctx.userVoiceChannelId, 5000);
+        const voiceReady = await voiceHandshake;
         if (voiceReady === false) {
           core.logger?.warn({ guildId: gid, channelId: ctx.userVoiceChannelId }, 'Starting track without confirmed voice handshake');
         }
@@ -72,8 +76,10 @@ export async function handleMusicCommand(core, name, ctx, args) {
         if (core.db) core.db.recordHistory(ctx.userId, gid, trackToStart).catch(() => {});
         core.panelHooks?.warmSuggestions?.(gid, trackToStart);
       }
-      await core.persistAndPublishSnapshot(gid, enq.snapshot, 'QUEUE_UPDATE');
-      await core.panelHooks?.reposition?.(gid, ctx.channelId);
+
+      // Persist, broadcast, and reposition dashboard asynchronously so the command reply is instant
+      core.persistAndPublishSnapshot(gid, enq.snapshot, 'QUEUE_UPDATE').catch(() => {});
+      core.panelHooks?.reposition?.(gid, ctx.channelId)?.catch?.(() => {});
 
       if (res.playlistName) {
         return {

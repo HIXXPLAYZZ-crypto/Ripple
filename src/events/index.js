@@ -310,7 +310,16 @@ export function registerDiscordEvents(client, core) {
 
     const gid = message.guildId;
     const cfg = gid ? await core.getGuildConfig(gid).catch(() => null) : null;
-    const userNoPrefix = core.db ? await core.db.isUserNoPrefixAuthorized(message.author.id).catch(() => false) : false;
+    let userNoPrefix = false;
+    if (core.db) {
+      const cachedNp = core.cache.sessions.get(`noprefix:${message.author.id}`);
+      if (cachedNp !== undefined) {
+        userNoPrefix = cachedNp === '1';
+      } else {
+        userNoPrefix = await core.db.isUserNoPrefixAuthorized(message.author.id).catch(() => false);
+        core.cache.sessions.set(`noprefix:${message.author.id}`, userNoPrefix ? '1' : '0', 60_000);
+      }
+    }
 
     const parsed = parsePrefixMessage({
       content: message.content,

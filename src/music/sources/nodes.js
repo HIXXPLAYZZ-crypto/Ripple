@@ -6,6 +6,7 @@
 
 import EventEmitter from 'node:events';
 import WebSocket from 'ws';
+import { BoundedCache } from '../../cache/index.js';
 import { validateExternalUrlSsrf } from '../../security/index.js';
 import { RippleError } from '../../utils/errors.js';
 
@@ -283,6 +284,7 @@ export class LavalinkNodePool extends EventEmitter {
     this.logger = logger;
     this.nodes = nodeConfigs.map((cfg) => new LavalinkNode(cfg, clientId, this, logger));
     this.guildNode = new Map(); // guildId -> nodeName
+    this.searchCache = new BoundedCache(1000, 15 * 60 * 1000); // 15-min search result cache
     this.healthTimer = null;
   }
 
@@ -354,6 +356,22 @@ export class LavalinkNodePool extends EventEmitter {
       query = `${allowed.has(defSource) ? defSource : 'ytsearch'}:${query}`;
     }
 
+    const cacheKey = query.toLowerCase();
+    const cached = this.searchCache.get(cacheKey);
+    if (cached) {
+      return {
+        tracks: cached.tracks.map((t) => ({
+          ...t,
+          entry_id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+          requester_id: String(requesterId || '0'),
+          requester_name: String(requesterName || 'Unknown'),
+          added_at: new Date().toISOString(),
+        })),
+        playlistName: cached.playlistName,
+        loadType: cached.loadType,
+      };
+    }
+
     const candidates = [
       ...this.nodes.filter((n) => n.isAvailable()).sort((a, b) => a.score() - b.score()),
       ...this.nodes.filter((n) => !n.isAvailable()),
@@ -372,32 +390,36 @@ export class LavalinkNodePool extends EventEmitter {
         if (!res || res.loadType === 'empty' || res.loadType === 'error') {
           return { tracks: [], playlistName: null, loadType: res?.loadType || 'empty' };
         }
+        let result = null;
         if (res.loadType === 'track' && res.data) {
-          return {
+          result = {
             tracks: [mapLavalinkTrack(res.data, requesterId, requesterName)],
             playlistName: null,
             loadType: 'track',
           };
-        }
-        if (res.loadType === 'playlist' && res.data?.tracks) {
-          return {
+        } else if (res.loadType === 'playlist' && res.data?.tracks) {
+          result = {
             tracks: res.data.tracks
               .slice(0, 100)
               .map((t) => mapLavalinkTrack(t, requesterId, requesterName)),
             playlistName: res.data.info?.name || 'Playlist',
             loadType: 'playlist',
           };
-        }
-        if (res.loadType === 'search' && Array.isArray(res.data)) {
-          return {
+        } else if (res.loadType === 'search' && Array.isArray(res.data)) {
+          result = {
             tracks: res.data
               .slice(0, 10)
               .map((t) => mapLavalinkTrack(t, requesterId, requesterName)),
             playlistName: null,
             loadType: 'search',
           };
+        } else {
+          return { tracks: [], playlistName: null, loadType: 'empty' };
         }
-        return { tracks: [], playlistName: null, loadType: 'empty' };
+        if (result.tracks.length > 0 && result.loadType !== 'playlist') {
+          this.searchCache.set(cacheKey, result);
+        }
+        return result;
       } catch (err) {
         node.recordFailure();
         lastErr = err;

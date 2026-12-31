@@ -76,6 +76,7 @@ export async function handleUtilityCommand(core, name, ctx, args) {
         if (!uid) throw RippleError.validation('Usage: `noprefix user <user_id> [on|off]`');
         const state = (args[2] || 'on').toLowerCase() !== 'off';
         await core.db.setUserNoPrefix(uid, state);
+        core.cache.sessions.set(`noprefix:${uid}`, state ? '1' : '0', 60_000);
         return { embed: okEmbed('User No-Prefix', `Per-user no-prefix for <@${uid}> is now **${state ? 'enabled' : 'disabled'}**.`) };
       }
       const cfg = await core.getGuildConfig(gid);
