@@ -47,22 +47,31 @@ function formatRamSummary(system) {
   return 'N/A';
 }
 
-function formatTeamSection(team) {
-  const lines = [];
-  if (team?.rootOwnerId) lines.push(`\`Owner      \` <@${team.rootOwnerId}>`);
-  if (team?.publicOwnerIds?.length) {
-    lines.push(`\`Bot Owners \` ${team.publicOwnerIds.map((id) => `<@${id}>`).join(', ')}`);
+function formatUptimeFull(secs) {
+  const safe = Math.max(0, Math.floor(Number(secs) || 0));
+  const d = Math.floor(safe / 86_400);
+  const h = Math.floor((safe % 86_400) / 3_600);
+  const m = Math.floor((safe % 3_600) / 60);
+  const s = safe % 60;
+  return `${d}d ${h}h ${m}m ${s}s`;
+}
+
+function formatTeamInline(team) {
+  const seen = new Set();
+  const mentions = [];
+  for (const id of [team?.rootOwnerId, ...(team?.publicOwnerIds || []), ...(team?.developerIds || [])]) {
+    if (id && !seen.has(String(id))) {
+      seen.add(String(id));
+      mentions.push(`<@${id}>`);
+    }
   }
-  if (team?.developerIds?.length) {
-    lines.push(`\`Developers \` ${team.developerIds.map((id) => `<@${id}>`).join(', ')}`);
-  }
-  return lines.length > 0 ? lines.join('\n') : '`Team       ` Not publicly designated';
+  return mentions.length > 0 ? mentions.join(' ') : '*Not publicly designated*';
 }
 
 function applyHeaderFooter(embed, report) {
   if (report.botAvatarUrl) embed.setThumbnail(report.botAvatarUrl);
   embed
-    .setFooter({ text: `Bot ID: ${report.botId || 'N/A'}` })
+    .setFooter({ text: `BOT ID ${report.botId || 'N/A'}` })
     .setTimestamp(report.sampledAt ? new Date(report.sampledAt) : new Date());
   return embed;
 }
@@ -73,39 +82,30 @@ export function buildBotstatsOverviewEmbed(report) {
     (report.commands?.subcommands || 0) +
     (report.commands?.aliases || 0);
 
-  const botInfo = [
-    `\`Uptime     \` \`${formatUptimeHuman(report.system?.uptimeSecs ?? 0)}\``,
-    `\`CPU Usage  \` \`${optCpu(report.system?.cpuUsagePercent)}\``,
-    `\`RAM Usage  \` \`${formatRamSummary(report.system)}\``,
-    `\`Version    \` \`${report.version || 'v1.0.0'}\``,
-  ].join('\n');
-
-  const discordStats = [
-    `\`Total Guilds   \` \`${formatWithCommas(report.totalGuilds)}\``,
-    `\`Memberships    \` \`${formatWithCommas(report.memberships)}\``,
-    `\`Total Channels \` \`${formatWithCommas(report.totalChannels)}\``,
-    `\`Total Commands \` \`${formatWithCommas(totalInvocable)}\``,
-  ].join('\n');
-
-  const infra = [
-    `\`Cluster       \` \`${report.clusterTopology || 'Standalone'}\``,
-    `\`Shard         \` \`${report.activeShards ?? 0}/${report.totalShards ?? 1}\``,
-    `\`Gateway Ping  \` \`${optMs(report.gatewayPingMs)}\``,
-    `\`REST Latency  \` \`${optMs(report.restLatencyMs)}\``,
-    `\`Response Time \` \`${optMs(report.responseTimeMs)}\``,
-    `\`Database      \` \`${report.databaseStatus || 'Unknown'}\``,
-    `\`Cache         \` \`${report.cacheStatus || 'Unknown'}\``,
+  const description = [
+    '**BOT INFORMATION**',
+    `📅 **UPTIME** \`${formatUptimeFull(report.system?.uptimeSecs ?? 0)}\``,
+    `📈 **CPU USAGE** \`${optCpu(report.system?.cpuUsagePercent)}\``,
+    `⚙️ **RAM USAGE** \`${formatRamSummary(report.system)}\``,
+    '',
+    `👥 **TOTAL GUILDS** \`${formatWithCommas(report.totalGuilds)}\``,
+    `🛡️ **TOTAL USERS** \`${formatWithCommas(report.memberships)}\` · MEMBERSHIPS`,
+    `#️⃣ **TOTAL CHANNELS** \`${formatWithCommas(report.totalChannels)}\``,
+    `❓ **TOTAL COMMANDS** \`${formatWithCommas(totalInvocable)}\``,
+    '',
+    `🎚️ **CLUSTER** \`${report.clusterTopology || 'Standalone'}\``,
+    `🧭 **SHARD** \`${report.activeShards ?? 0}/${report.totalShards ?? 1}\``,
+    `📶 **GATEWAY PING** \`${optMs(report.gatewayPingMs)}\``,
+    `🔄 **RESPONSE** \`${optMs(report.responseTimeMs)}\``,
+    '',
+    '👑 **RIPPLE TEAM**',
+    formatTeamInline(report.team),
   ].join('\n');
 
   const embed = new EmbedBuilder()
-    .setTitle('RIPPLE | BOT STATISTICS')
+    .setTitle('〰️  R I P P L E')
     .setColor(BRAND_COLORS.ELECTRIC_BLUE)
-    .addFields(
-      { name: 'BOT INFORMATION', value: botInfo, inline: false },
-      { name: 'DISCORD STATISTICS', value: discordStats, inline: false },
-      { name: 'INFRASTRUCTURE', value: infra, inline: false },
-      { name: 'DEVELOPMENT TEAM', value: formatTeamSection(report.team), inline: false },
-    );
+    .setDescription(description);
 
   return applyHeaderFooter(embed, report);
 }

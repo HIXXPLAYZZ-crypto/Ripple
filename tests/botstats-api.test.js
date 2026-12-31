@@ -79,9 +79,11 @@ test('botstats embeds show N/A for missing metrics and restrict host info to bot
   };
 
   const overview = JSON.stringify(buildBotstatsOverviewEmbed(report).toJSON());
-  assert.ok(overview.includes('RIPPLE | BOT STATISTICS'));
+  assert.ok(overview.includes('R I P P L E'));
   assert.ok(overview.includes('N/A'));
-  assert.ok(overview.includes('Memberships'));
+  assert.ok(overview.includes('MEMBERSHIPS'));
+  assert.ok(overview.includes('RIPPLE TEAM'));
+  assert.ok(overview.includes('BOT ID 123456'));
 
   const pubSys = JSON.stringify(buildBotstatsSystemEmbed(report, false).toJSON());
   const ownSys = JSON.stringify(buildBotstatsSystemEmbed(report, true).toJSON());
