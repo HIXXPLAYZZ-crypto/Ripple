@@ -340,9 +340,11 @@ export class RippleCore {
         await this.persistAndPublishSnapshot(gid, res.snapshot, 'TRACK_START');
         await this.panelHooks?.editActive?.(gid, true);
       } else if (!res.snapshot.stay_247 && msg.reason !== 'loadFailed') {
+        const disc = await this.players.send(gid, { type: 'disconnect' }).catch(() => ({ snapshot: res.snapshot }));
         await this.nodes.destroyPlayer(gid).catch(() => {});
         this.clearVoiceState?.(gid);
-        await this.persistAndPublishSnapshot(gid, res.snapshot, 'TRACK_END');
+        this.voiceSender?.(gid, null);
+        await this.persistAndPublishSnapshot(gid, disc.snapshot, 'TRACK_END');
         await this.panelHooks?.removeActive?.(gid);
       } else {
         await this.persistAndPublishSnapshot(gid, res.snapshot, 'TRACK_END');
@@ -388,10 +390,27 @@ export class RippleCore {
     }
     if (type === 'skip') {
       const r = await this.players.send(gid, { type: 'skip' }, defaultVol, token);
-      if (r.nextTrack) await this.syncPlayerToLavalink(gid, r.snapshot, { playTrack: r.nextTrack });
-      else await this.nodes.destroyPlayer(gid);
-      await this.persistAndPublishSnapshot(gid, r.snapshot, 'TRACK_START');
-      await this.panelHooks?.editActive(gid, true);
+      if (r.nextTrack) {
+        if (!this.hasVoiceSession?.(gid, r.snapshot.voice_channel_id) && r.snapshot.voice_channel_id) {
+          this.voiceSender?.(gid, r.snapshot.voice_channel_id);
+          await this.ensureVoiceReady?.(gid, r.snapshot.voice_channel_id, 5000);
+        }
+        await this.syncPlayerToLavalink(gid, r.snapshot, { playTrack: r.nextTrack });
+        await this.persistAndPublishSnapshot(gid, r.snapshot, 'TRACK_START');
+        await this.panelHooks?.editActive(gid, true);
+      } else {
+        await this.nodes.destroyPlayer(gid);
+        if (!cfg?.stay_247) {
+          const disc = await this.players.send(gid, { type: 'disconnect' }).catch(() => ({ snapshot: r.snapshot }));
+          this.clearVoiceState?.(gid);
+          this.voiceSender?.(gid, null);
+          await this.persistAndPublishSnapshot(gid, disc.snapshot, 'TRACK_END');
+          await this.panelHooks?.removeActive?.(gid);
+          return disc.snapshot;
+        }
+        await this.persistAndPublishSnapshot(gid, r.snapshot, 'TRACK_END');
+        await this.panelHooks?.editActive(gid, true);
+      }
       return r.snapshot;
     }
     if (type === 'previous') {

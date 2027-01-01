@@ -35,14 +35,18 @@ export async function handleMusicCommand(core, name, ctx, args) {
       if (!query) throw RippleError.validation('Usage: `play <song title or url>`');
       const tStart = Date.now();
 
-      // Only send OP 4 voice join if we aren't already connected to the user's VC
-      // (avoids interrupting active audio playback when queueing another song).
+      // Only send OP 4 voice join if we don't already have an active forwarded voice session
+      // in the user's VC (avoids stuttering playback when queueing, while recovering cleanly
+      // after a finished queue or dropped voice session).
       const curSnap = core.players.getSnapshot(gid);
-      const alreadyInSameVc =
-        curSnap.connected &&
-        curSnap.voice_channel_id &&
-        String(curSnap.voice_channel_id) === String(ctx.userVoiceChannelId);
-      const voiceHandshake = alreadyInSameVc
+      const hasLiveSession = core.hasVoiceSession
+        ? core.hasVoiceSession(gid, ctx.userVoiceChannelId)
+        : Boolean(
+            curSnap.connected &&
+              curSnap.voice_channel_id &&
+              String(curSnap.voice_channel_id) === String(ctx.userVoiceChannelId),
+          );
+      const voiceHandshake = hasLiveSession
         ? Promise.resolve(true)
         : (() => {
             core.voiceSender?.(gid, ctx.userVoiceChannelId);

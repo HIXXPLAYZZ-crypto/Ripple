@@ -187,6 +187,17 @@ export function registerDiscordEvents(client, core) {
     };
   };
 
+  core.hasVoiceSession = (guildId, channelId = null) => {
+    const cur = voiceStateCache.get(String(guildId));
+    if (!cur?.sessionId || !cur?.event?.token || !cur?.event?.endpoint || !cur?.forwardedKey) {
+      return false;
+    }
+    if (channelId && cur.channelId && String(cur.channelId) !== String(channelId)) {
+      return false;
+    }
+    return true;
+  };
+
   core.clearVoiceState = (guildId) => {
     const gid = String(guildId);
     voiceStateCache.delete(gid);
