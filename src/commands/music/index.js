@@ -33,6 +33,7 @@ export async function handleMusicCommand(core, name, ctx, args) {
     case 'play': {
       const query = args.join(' ').trim();
       if (!query) throw RippleError.validation('Usage: `play <song title or url>`');
+      const tStart = Date.now();
 
       // Only send OP 4 voice join if we aren't already connected to the user's VC
       // (avoids interrupting active audio playback when queueing another song).
@@ -49,6 +50,7 @@ export async function handleMusicCommand(core, name, ctx, args) {
           })();
 
       const res = await core.resolveTracks(query, ctx.userId, ctx.username);
+      const resolveMs = Date.now() - tStart;
       if (!res.tracks.length) {
         return { embed: okEmbed('No Results', `No playable tracks found for \`${truncate(query, 80)}\`.`) };
       }
@@ -69,12 +71,15 @@ export async function handleMusicCommand(core, name, ctx, args) {
         return { embed: okEmbed('Already Queued', 'That track is already playing or in the queue.') };
       }
       const trackToStart = enq.startedTrack || (!enq.snapshot.playing && enq.snapshot.current ? enq.snapshot.current : null);
+      let startMs = 0;
       if (trackToStart) {
+        const s0 = Date.now();
         const voiceReady = await voiceHandshake;
         if (voiceReady === false) {
           core.logger?.warn({ guildId: gid, channelId: ctx.userVoiceChannelId }, 'Starting track without confirmed voice handshake');
         }
         const synced = await core.syncPlayerToLavalink(gid, enq.snapshot, { playTrack: trackToStart });
+        startMs = Date.now() - s0;
         if (!synced) {
           return {
             embed: okEmbed(
@@ -86,6 +91,11 @@ export async function handleMusicCommand(core, name, ctx, args) {
         if (core.db) core.db.recordHistory(ctx.userId, gid, trackToStart).catch(() => {});
         core.panelHooks?.warmSuggestions?.(gid, trackToStart);
       }
+
+      core.logger?.info(
+        { guildId: gid, query: truncate(query, 40), source: tracksToAdd[0]?.source, resolveMs, startMs, started: Boolean(trackToStart) },
+        'Play timing',
+      );
 
       // Persist, broadcast, and reposition dashboard asynchronously so the command reply is instant
       core.persistAndPublishSnapshot(gid, enq.snapshot, 'QUEUE_UPDATE').catch(() => {});

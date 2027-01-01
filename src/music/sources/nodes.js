@@ -285,6 +285,7 @@ export class LavalinkNodePool extends EventEmitter {
     this.nodes = nodeConfigs.map((cfg) => new LavalinkNode(cfg, clientId, this, logger));
     this.guildNode = new Map(); // guildId -> nodeName
     this.searchCache = new BoundedCache(1000, 15 * 60 * 1000); // 15-min search result cache
+    this.inFlightSearches = new Map();
     this.healthTimer = null;
   }
 
@@ -372,6 +373,22 @@ export class LavalinkNodePool extends EventEmitter {
       };
     }
 
+    // Deduplicate concurrent identical searches
+    if (this.inFlightSearches.has(cacheKey)) {
+      const shared = await this.inFlightSearches.get(cacheKey);
+      return {
+        tracks: shared.tracks.map((t) => ({
+          ...t,
+          entry_id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+          requester_id: String(requesterId || '0'),
+          requester_name: String(requesterName || 'Unknown'),
+          added_at: new Date().toISOString(),
+        })),
+        playlistName: shared.playlistName,
+        loadType: shared.loadType,
+      };
+    }
+
     const candidates = [
       ...this.nodes.filter((n) => n.isAvailable()).sort((a, b) => a.score() - b.score()),
       ...this.nodes.filter((n) => !n.isAvailable()),
@@ -380,54 +397,68 @@ export class LavalinkNodePool extends EventEmitter {
       throw RippleError.serviceUnavailable('No Lavalink audio nodes are configured.');
     }
 
-    let lastErr = null;
-    for (const node of candidates) {
-      try {
-        const res = await node.restJson(
-          'GET',
-          `/v4/loadtracks?identifier=${encodeURIComponent(query)}`,
-        );
-        if (!res || res.loadType === 'empty' || res.loadType === 'error') {
-          return { tracks: [], playlistName: null, loadType: res?.loadType || 'empty' };
+    const fetchPromise = (async () => {
+      let lastErr = null;
+      for (const node of candidates) {
+        try {
+          const t0 = Date.now();
+          const res = await node.restJson(
+            'GET',
+            `/v4/loadtracks?identifier=${encodeURIComponent(query)}`,
+          );
+          const elapsed = Date.now() - t0;
+          if (elapsed > 1500) {
+            this.logger?.warn({ node: node.name, query: query.slice(0, 50), elapsedMs: elapsed }, 'Slow Lavalink loadtracks');
+          }
+          if (!res || res.loadType === 'empty' || res.loadType === 'error') {
+            return { tracks: [], playlistName: null, loadType: res?.loadType || 'empty' };
+          }
+          let result = null;
+          if (res.loadType === 'track' && res.data) {
+            result = {
+              tracks: [mapLavalinkTrack(res.data, requesterId, requesterName)],
+              playlistName: null,
+              loadType: 'track',
+            };
+          } else if (res.loadType === 'playlist' && res.data?.tracks) {
+            result = {
+              tracks: res.data.tracks
+                .slice(0, 100)
+                .map((t) => mapLavalinkTrack(t, requesterId, requesterName)),
+              playlistName: res.data.info?.name || 'Playlist',
+              loadType: 'playlist',
+            };
+          } else if (res.loadType === 'search' && Array.isArray(res.data)) {
+            result = {
+              tracks: res.data
+                .slice(0, 10)
+                .map((t) => mapLavalinkTrack(t, requesterId, requesterName)),
+              playlistName: null,
+              loadType: 'search',
+            };
+          } else {
+            return { tracks: [], playlistName: null, loadType: 'empty' };
+          }
+          if (result.tracks.length > 0 && result.loadType !== 'playlist') {
+            this.searchCache.set(cacheKey, result);
+          }
+          return result;
+        } catch (err) {
+          node.recordFailure();
+          lastErr = err;
         }
-        let result = null;
-        if (res.loadType === 'track' && res.data) {
-          result = {
-            tracks: [mapLavalinkTrack(res.data, requesterId, requesterName)],
-            playlistName: null,
-            loadType: 'track',
-          };
-        } else if (res.loadType === 'playlist' && res.data?.tracks) {
-          result = {
-            tracks: res.data.tracks
-              .slice(0, 100)
-              .map((t) => mapLavalinkTrack(t, requesterId, requesterName)),
-            playlistName: res.data.info?.name || 'Playlist',
-            loadType: 'playlist',
-          };
-        } else if (res.loadType === 'search' && Array.isArray(res.data)) {
-          result = {
-            tracks: res.data
-              .slice(0, 10)
-              .map((t) => mapLavalinkTrack(t, requesterId, requesterName)),
-            playlistName: null,
-            loadType: 'search',
-          };
-        } else {
-          return { tracks: [], playlistName: null, loadType: 'empty' };
-        }
-        if (result.tracks.length > 0 && result.loadType !== 'playlist') {
-          this.searchCache.set(cacheKey, result);
-        }
-        return result;
-      } catch (err) {
-        node.recordFailure();
-        lastErr = err;
       }
+      throw RippleError.serviceUnavailable(
+        lastErr?.message || 'All Lavalink audio nodes are currently unreachable.',
+      );
+    })();
+
+    this.inFlightSearches.set(cacheKey, fetchPromise);
+    try {
+      return await fetchPromise;
+    } finally {
+      this.inFlightSearches.delete(cacheKey);
     }
-    throw RippleError.serviceUnavailable(
-      lastErr?.message || 'All Lavalink audio nodes are currently unreachable.',
-    );
   }
 
   async updatePlayer(guildId, payload, noReplace = false) {

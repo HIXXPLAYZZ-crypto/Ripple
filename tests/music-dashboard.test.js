@@ -200,4 +200,8 @@ test('player actor handles swap, removedupes, leavecleanup, and voteSkip cleanly
   assert.equal(vs1.skipped, false);
   const vs2 = await pm.send('g2', { type: 'voteSkip', userId: 'u2', listenerCount: 3, ratio: 0.5 });
   assert.equal(vs2.skipped, true);
+
+  // Stale TrackEndEvent with mismatched encoded track must not skip the active song
+  const stale = await pm.send('g2', { type: 'trackEnded', eventId: 'old', reason: 'finished', encoded: 'wrong-enc' });
+  assert.equal(stale.stale, true);
 });

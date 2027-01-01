@@ -254,7 +254,22 @@ export class RippleCore {
         },
         cfg?.default_volume ?? 80,
       );
-      if (res.duplicate || res.stale) return;
+      if (res.duplicate || res.stale) {
+        this.logger?.debug({ guildId: gid, reason: msg.reason, stale: Boolean(res.stale) }, 'Ignored duplicate/stale TrackEndEvent');
+        return;
+      }
+      if (msg.reason === 'replaced') return;
+
+      this.logger?.info(
+        {
+          guildId: gid,
+          reason: msg.reason || 'finished',
+          ended: res.endedTrack?.title || msg.track?.info?.title || null,
+          next: res.nextTrack?.title || null,
+          queueRemaining: res.snapshot.queue.length,
+        },
+        'Lavalink TrackEndEvent processed',
+      );
 
       let nextTrack = res.nextTrack;
       // One-time SoundCloud fallback if a YouTube track fails to load (e.g. AWS IP login wall)
@@ -309,10 +324,19 @@ export class RippleCore {
       }
 
       if (nextTrack) {
-        await this.syncPlayerToLavalink(gid, res.snapshot, { playTrack: nextTrack });
+        let ok = await this.syncPlayerToLavalink(gid, res.snapshot, { playTrack: nextTrack });
+        if (!ok) {
+          this.logger?.warn({ guildId: gid, track: nextTrack.title }, 'Retrying next queued track start once');
+          await new Promise((r) => setTimeout(r, 400));
+          ok = await this.syncPlayerToLavalink(gid, res.snapshot, { playTrack: nextTrack });
+        }
+        if (!ok) {
+          this.logger?.warn({ guildId: gid, track: nextTrack.title }, 'Failed to start next queued track on Lavalink');
+        }
         if (this.db) {
           this.db.recordHistory(nextTrack.requester_id, gid, nextTrack).catch(() => {});
         }
+        this.panelHooks?.warmSuggestions?.(gid, nextTrack);
         await this.persistAndPublishSnapshot(gid, res.snapshot, 'TRACK_START');
         await this.panelHooks?.editActive?.(gid, true);
       } else if (!res.snapshot.stay_247 && msg.reason !== 'loadFailed') {

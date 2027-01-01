@@ -210,16 +210,22 @@ export function attachPanelSync(client, core) {
     if (!track?.title) return;
     const key = track.identifier || track.title;
     if (core.panelCoord.getSuggestions(key).length > 0) return;
-    core
-      .resolveTracks(`${track.author || ''} ${track.title}`, core.botId || '0', 'Suggested')
-      .then((res) => {
-        const filtered = (res.tracks || []).filter((t) => t.identifier !== track.identifier);
-        if (filtered.length > 0) {
-          core.panelCoord.setSuggestions(key, filtered);
-          editActive(guildId, false).catch(() => {});
-        }
-      })
-      .catch(() => {});
+    // Delay slightly so recommendation lookup never competes with track audio startup
+    const timer = setTimeout(() => {
+      const snap = core.players.getSnapshot(guildId);
+      if (!snap.current || snap.current.identifier !== track.identifier) return;
+      core
+        .resolveTracks(`${track.author || ''} ${track.title}`, core.botId || '0', 'Suggested')
+        .then((res) => {
+          const filtered = (res.tracks || []).filter((t) => t.identifier !== track.identifier);
+          if (filtered.length > 0) {
+            core.panelCoord.setSuggestions(key, filtered);
+            editActive(guildId, false).catch(() => {});
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+    timer.unref?.();
   }
 
   async function recoverExistingPanels() {

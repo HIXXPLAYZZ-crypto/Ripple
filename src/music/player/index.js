@@ -485,6 +485,10 @@ export class PlayerManager {
       }
 
       const ended = s.current;
+      // Ignore stale TrackEndEvents from an already-replaced or skipped track
+      if (ended && cmd.encoded && ended.encoded && cmd.encoded !== ended.encoded) {
+        return { stale: true, nextTrack: null, snapshot: actor.snapshot() };
+      }
       if (ended && s.loop_mode === LoopMode.TRACK && cmd.reason !== 'stopped') {
         s.position_ms = 0;
         s.playing = true;
